@@ -39,8 +39,11 @@ const Store = (() => {
   function setSettings(o) { state.settings = { ...state.settings, ...o }; saveLocal(); emit(); }
   function setSteam(o) { state.steam = { ...state.steam, ...o, updated: Date.now() }; changed(); }
 
-  const list = () => Object.entries(state.games).filter(([, g]) => g && !g.deleted && g.title);
-  const get = id => { const g = state.games[id]; return g && !g.deleted ? g : null; };
+  // Dawne statusy → nowe (dane zapisane przed zmianą listy statusów)
+  const OLD = { done: 'completed', dropped: 'abandoned', wishlist: 'backlog' };
+  const fix = g => (g && OLD[g.status] ? { ...g, status: OLD[g.status] } : g);
+  const list = () => Object.entries(state.games).filter(([, g]) => g && !g.deleted && g.title).map(([id, g]) => [id, fix(g)]);
+  const get = id => { const g = state.games[id]; return g && !g.deleted ? fix(g) : null; };
 
   const exportData = () => ({ v: 1, games: state.games, steam: state.steam });
 

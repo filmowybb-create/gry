@@ -4,8 +4,8 @@ Twoja prywatna aplikacja do kolekcji gier i backlogu. Działa na Windows i Andro
 
 ## Co potrafi
 
-- **Statusy:** Do zagrania, Gram, Ukończona, Porzucona, Lista życzeń.
-- **Daty:** „Zacznij” wpisuje dzisiejszą datę rozpoczęcia, „Ukończona” – datę ukończenia. Obie możesz poprawić ręcznie.
+- **Statusy:** Backlog, Playing, Completed, Maxed, Played, Shelved, Retired, Abandoned (w formularzu każdy ma krótki opis). Completed i Maxed liczą się jako ukończone w statystykach.
+- **Daty:** „Zacznij” wpisuje dzisiejszą datę rozpoczęcia, „Completed” – datę zakończenia. Obie możesz poprawić ręcznie.
 - **Teraz gram:** gry w trakcie na górze, z liczbą dni od startu.
 - **Platformy:** PC, Xbox Series X, Nintendo Switch 2, GeForce Now, Inna – każda z własnym kolorem.
 - Format, ocena 1–10, godziny gry, notatki, gwiazdka priorytetu.

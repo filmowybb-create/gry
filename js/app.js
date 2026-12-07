@@ -1,7 +1,10 @@
 /* Półka gier – interfejs */
 'use strict';
 {
-const ST = { backlog: 'Do zagrania', playing: 'Gram', done: 'Ukończona', dropped: 'Porzucona', wishlist: 'Lista życzeń' };
+const ST = { backlog: 'Backlog', playing: 'Playing', completed: 'Completed', maxed: 'Maxed', played: 'Played', shelved: 'Shelved', retired: 'Retired', abandoned: 'Abandoned' };
+const ST_HINT = { backlog: 'czeka na zagranie', playing: 'gram teraz', completed: 'ukończony główny wątek', maxed: '100%, wszystko zrobione', played: 'zagrane, bez celu ukończenia', shelved: 'odłożona, wrócę do niej', retired: 'gra bez końca, z którą skończyłem', abandoned: 'porzucona, nie wrócę' };
+const FINISHED = ['completed', 'maxed'];            // liczą się jako ukończone
+const ENDED = ['completed', 'maxed', 'played', 'retired', 'abandoned']; // dostają datę zakończenia
 const PF = { 'PC': '--pc', 'Xbox Series X': '--xbox', 'Nintendo Switch 2': '--switch', 'GeForce Now': '--gfn', 'Inna': '--inna' };
 const FORMATS = ['Cyfrowa', 'Pudełkowa', 'Rodzina Steam', 'Subskrypcja', 'Chmura'];
 const MON = ['sty', 'lut', 'mar', 'kwi', 'maj', 'cze', 'lip', 'sie', 'wrz', 'paź', 'lis', 'gru'];
@@ -32,7 +35,7 @@ $('tUndo').onclick = () => { if (lastDel) { Store.put(lastDel[0], lastDel[1]); l
 /* ---------- widok ---------- */
 function render() {
   const all = Store.list(); const y = new Date().getFullYear();
-  const done = all.filter(([, g]) => g.status === 'done');
+  const done = all.filter(([, g]) => FINISHED.includes(g.status));
   const dur = done.map(([, g]) => g.started && g.finished ? days(g.started, g.finished) : null).filter(v => v != null);
   const avg = dur.length ? Math.round(dur.reduce((a, b) => a + b, 0) / dur.length) : '–';
   const st = [[all.length, 'gier na półce'], [all.filter(([, g]) => g.status === 'backlog').length, 'czeka w backlogu'], [done.filter(([, g]) => (g.finished || '').startsWith(y)).length, 'ukończone w ' + y], [avg, 'śr. dni do ukończenia']];
@@ -43,7 +46,7 @@ function render() {
       <span class="mut" style="font-size:14px">${esc(g.platform)}${g.hours ? ' · ' + esc(g.hours) + ' h' : ''}</span><h3>${esc(g.title)}</h3>
       <span class="mut" style="font-size:14px">${g.started ? 'od ' + fmt(g.started) : 'bez daty startu'}</span>
       <div class="days">${g.started ? days(g.started) + ' <span style="font-size:16px;font-weight:500">dni</span>' : ''}</div>
-      <div class="acts"><button class="pri" data-a="fin" data-id="${esc(id)}">Ukończona</button><button data-a="drop" data-id="${esc(id)}">Porzuć</button><button data-a="edit" data-id="${esc(id)}">Edytuj</button></div></div></div>`).join('')
+      <div class="acts"><button class="pri" data-a="fin" data-id="${esc(id)}">Completed</button><button data-a="shelve" data-id="${esc(id)}">Shelved</button><button data-a="drop" data-id="${esc(id)}">Abandoned</button><button data-a="edit" data-id="${esc(id)}">Edytuj</button></div></div></div>`).join('')
     : `<div class="empty">Nic teraz nie grasz. Wybierz coś z backlogu i kliknij „Zacznij”.</div>`;
 
   const counts = { all: all.length }; for (const k in ST) counts[k] = all.filter(([, g]) => g.status === k).length;
@@ -58,8 +61,8 @@ function render() {
   }[so];
   list.sort((a, b) => by(a[1], b[1]));
   $('grid').innerHTML = list.length ? list.slice(0, shown).map(([id, g]) => {
-    const d = g.status === 'done' && g.started && g.finished ? days(g.started, g.finished) : null;
-    const act = ['backlog', 'wishlist', 'dropped'].includes(g.status) ? `<button data-a="start" data-id="${esc(id)}">Zacznij</button>` : g.status === 'playing' ? `<button data-a="fin" data-id="${esc(id)}">Ukończona</button>` : '';
+    const d = ENDED.includes(g.status) && g.started && g.finished ? days(g.started, g.finished) : null;
+    const act = g.status === 'playing' ? `<button data-a="fin" data-id="${esc(id)}">Completed</button><button data-a="shelve" data-id="${esc(id)}">Shelved</button>` : !FINISHED.includes(g.status) ? `<button data-a="start" data-id="${esc(id)}">Zacznij</button>` : '';
     return `<div class="box" tabindex="0" data-open="${esc(id)}" style="--c:${col(g.platform)}">${cover(g)}<div class="in">
       <h4>${g.priority ? '<span class="star" title="Priorytet">★</span> ' : ''}${esc(g.title)}</h4>
       <div class="meta"><span>${esc(g.platform)}</span><span>${esc(g.format || '')}${g.familyOwner ? ' · ' + esc(g.familyOwner) : ''}</span>${g.rating ? `<span>ocena ${esc(g.rating)}/10</span>` : ''}${g.hours ? `<span>${esc(g.hours)} h</span>` : ''}</div>
@@ -88,11 +91,11 @@ function gameForm(id) {
   openDlg(`<form id="gf"><h2>${id ? 'Edytuj grę' : 'Dodaj grę'}</h2><div class="f">
     <label class="w">Tytuł<input name="title" required maxlength="140" autocomplete="off" value="${esc(g.title)}"></label>
     <label>Platforma<select name="platform">${opt(Object.keys(PF).map(k => [k, k]), g.platform)}</select></label>
-    <label>Status<select name="status">${opt(Object.entries(ST), g.status)}</select></label>
+    <label>Status<select name="status">${opt(Object.entries(ST).map(([k, l]) => [k, l + ' – ' + ST_HINT[k]]), g.status)}</select></label>
     <label>Format<select name="format">${opt(FORMATS.map(k => [k, k]), g.format)}</select></label>
     <label>Ocena (1–10)<input name="rating" type="number" min="1" max="10" step="1" inputmode="numeric" value="${esc(g.rating)}"></label>
     <label>Rozpoczęta<input name="started" type="date" value="${esc(g.started)}"></label>
-    <label>Ukończona<input name="finished" type="date" value="${esc(g.finished)}"></label>
+    <label>Zakończona<input name="finished" type="date" value="${esc(g.finished)}"></label>
     <label>Godziny gry<input name="hours" type="number" min="0" step="0.1" inputmode="decimal" value="${esc(g.hours)}"></label>
     <label class="ck"><input name="priority" type="checkbox" ${g.priority ? 'checked' : ''}> Priorytet w backlogu</label>
     <label class="w">Notatki<textarea name="notes" rows="3" maxlength="2000">${esc(g.notes)}</textarea></label>
@@ -103,14 +106,16 @@ function gameForm(id) {
   $('delBtn').onclick = () => { const old = Store.get(id); Store.remove(id); lastDel = [id, old]; closeDlg(); toast('Usunięto „' + old.title + '”', true); };
   F.onsubmit = e => {
     e.preventDefault();
-    const n = id ? { ...Store.get(id) } : { added: today() };
+    const old = id ? Store.get(id) : null;
+    const n = id ? { ...old } : { added: today() };
     for (const el of F.elements) {
       if (!el.name) continue;
       n[el.name] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? (el.value === '' ? null : Number(el.value)) : el.value.trim();
     }
     if (!n.title) return;
     if (n.status === 'playing' && !n.started) n.started = today();
-    if (n.status === 'done' && !n.finished) n.finished = today();
+    if (ENDED.includes(n.status) && !n.finished) n.finished = today();
+    if (!ENDED.includes(n.status) && n.status !== 'playing' && n.finished && old && old.status !== n.status) n.finished = '';
     Store.put(id || Store.newId(), n); closeDlg();
   };
 }
@@ -224,7 +229,7 @@ async function steamImport() {
     ${famErr.length ? `<p class="mut" style="font-size:14px">Nie udało się pobrać: ${famErr.map(m => esc(m.name) + ' (' + esc(m.error) + ')').join(', ')}.</p>` : ''}
     ${famNew.length ? `<div class="acts"><button data-s="fam:all">Zaznacz wszystkie</button><button data-s="fam:none">Odznacz</button></div>
     <div class="imp">${rows(famNew, 'fam', false, s => s.owners.join(', '))}</div>` : ''}` : ''}
-    ${fresh.length || famNew.length ? `<div class="f" style="margin-top:12px"><label>Status nowych gier<select id="iSt">${Object.entries(ST).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label></div>` : ''}
+    ${fresh.length || famNew.length ? `<div class="f" style="margin-top:12px"><label>Status nowych gier<select id="iSt">${Object.entries(ST).map(([k, l]) => `<option value="${k}">${l} – ${ST_HINT[k]}</option>`).join('')}</select></label></div>` : ''}
     <div class="dbtn"><button id="iCancel">Anuluj</button><button class="pri" id="iGo">Zapisz</button></div>`);
   const boxes = k => [...$('dlg').querySelectorAll(`.imp input[data-k="${k}"]`)];
   const label = () => { const n = [...boxes('own'), ...boxes('fam')].filter(b => b.checked).length; $('iGo').textContent = n ? `Importuj ${n} ${plural(n)}` : upd.length ? 'Zapisz zmiany' : 'Zamknij'; };
@@ -289,8 +294,9 @@ document.body.addEventListener('click', e => {
   if (b) {
     e.stopPropagation(); const id = b.dataset.id, g = { ...Store.get(id) };
     if (b.dataset.a === 'start') { g.status = 'playing'; g.started = today(); g.finished = ''; Store.put(id, g); }
-    else if (b.dataset.a === 'fin') { g.status = 'done'; g.finished = today(); if (!g.started) g.started = today(); Store.put(id, g); toast('Gratulacje! „' + g.title + '” ukończona'); }
-    else if (b.dataset.a === 'drop') { g.status = 'dropped'; Store.put(id, g); }
+    else if (b.dataset.a === 'fin') { g.status = 'completed'; g.finished = today(); if (!g.started) g.started = today(); Store.put(id, g); toast('Gratulacje! „' + g.title + '” ukończona'); }
+    else if (b.dataset.a === 'shelve') { g.status = 'shelved'; Store.put(id, g); }
+    else if (b.dataset.a === 'drop') { g.status = 'abandoned'; g.finished = today(); Store.put(id, g); }
     else gameForm(id);
     return;
   }
