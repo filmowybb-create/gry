@@ -278,6 +278,9 @@ function details(g) {
   if (sc.oc) rows.push(['OpenCritic', sc.oc]);
   if (sc.steam) rows.push(['Steam', sc.steam]);
   if (h.main || h.extra || h.comp) rows.push(['HowLongToBeat', [h.main && 'główny ' + h.main + ' h', h.extra && '+dodatki ' + h.extra + ' h', h.comp && '100% ' + h.comp + ' h'].filter(Boolean).join(', ')]);
+  const PTL = { steam: 'Steam', gog: 'GOG', epic: 'Epic', xbox: 'Xbox', nintendo: 'Switch' };
+  const ptE = Object.entries(g.pt || {}).filter(([, v]) => v);
+  if (ptE.length) rows.push(['Czas gry wg źródeł', ptE.map(([k, v]) => (PTL[k] || k) + ' ' + v + ' h').join(', ') + (g.hoursManual ? ' (na półce: wpisane ręcznie)' : '')]);
   if (g.lastPlayed) rows.push(['Ostatnio grane', fmt(g.lastPlayed)]);
   if (g.achievements) rows.push(['Osiągnięcia', g.achievements[0] + ' / ' + g.achievements[1]]);
   if (g.ggTags && g.ggTags.length) rows.push(['Tagi GG.deals', g.ggTags.join(', ')]);
@@ -333,6 +336,8 @@ function gameForm(id) {
     }
     if (!n.title) return;
     n.stores = [...pick];
+    if (old && n.hours !== old.hours) n.hoursManual = n.hours != null;
+    if (!old && n.hours != null) n.hoursManual = true;
     if (n.status === 'playing' && !n.started) n.started = today();
     if (ENDED.includes(n.status) && !n.finished) n.finished = today();
     if (!ENDED.includes(n.status) && n.status !== 'playing' && n.finished && old && old.status !== n.status) n.finished = '';
@@ -399,6 +404,50 @@ function settings() {
 }
 
 /* ---------- Steam ---------- */
+
+/* ---------- dopasowanie gier i czas gry z wielu źródeł ---------- */
+// Czas gry trzymamy osobno dla każdego źródła (g.pt: steam, gog, epic, xbox, nintendo…), a „hours” to ich suma.
+// Ręcznie wpisane godziny (hoursManual) nie są nadpisywane przez importy.
+const FAM = { steam: 'steam', Steam: 'steam', gog: 'gog', GOG: 'gog', epic: 'epic', Epic: 'epic', 'Epic Games Launcher': 'epic', xbox: 'xbox', 'Microsoft Store': 'xbox', nintendo: 'nintendo', 'Nintendo eShop': 'nintendo' };
+const famOf = s => FAM[s] || String(s || 'inne').toLowerCase();
+function recalc(n) {
+  if (n.hoursManual || !n.pt) return n;
+  const sum = Math.round(Object.values(n.pt).reduce((a, b) => a + (Number(b) || 0), 0) * 10) / 10;
+  n.hours = sum || null;
+  return n;
+}
+function addPt(g, src, h) {
+  const n = { ...g, pt: { ...(g.pt || {}) } };
+  if (h != null && h > 0) n.pt[famOf(src)] = Math.max(n.pt[famOf(src)] || 0, Math.round(h * 10) / 10);
+  return recalc(n);
+}
+const pcLike = p => p === 'PC' || p === 'Xbox Series X' || p === 'GeForce Now';
+function titleIndex(all) {
+  const m = new Map();
+  for (const [id, g] of all) { const k = norm(ggClean(g.title)); if (!m.has(k)) m.set(k, []); m.get(k).push([id, g]); }
+  return m;
+}
+// Ta sama gra = ten sam tytuł i ta sama platforma (PC i Xbox traktujemy jak jedną rodzinę, Switch osobno).
+function matchTitle(idx, title, platform) {
+  const c = idx.get(norm(ggClean(title))) || [];
+  const hit = c.find(([, g]) => g.platform === platform) || (pcLike(platform) && c.find(([, g]) => pcLike(g.platform)));
+  return hit ? hit[0] : null;
+}
+// Naprawa: gry o tym samym tytule na kilku platformach dostają czas tylko ze swoich źródeł.
+function repairDupHours(idx, out) {
+  const touched = new Map(out);
+  for (const [, list] of idx) {
+    if (list.length < 2 || new Set(list.map(([, g]) => g.platform)).size < 2) continue;
+    for (const [id, g0] of list) {
+      const g = touched.get(id) || g0;
+      if (g.hoursManual) continue;
+      const n = recalc({ ...g, pt: { ...(g.pt || {}) } });
+      if (n.hours !== g.hours) touched.set(id, n);
+    }
+  }
+  return [...touched.entries()];
+}
+
 /* ---------- RAWG: Metascore, ocena graczy, gatunki ---------- */
 // Dane pobierane bezpośrednio z przeglądarki (RAWG pozwala na CORS). Darmowy klucz: rawg.io/apidocs
 const RAWG_TTL = 90 * 864e5;
@@ -515,17 +564,17 @@ async function steamImport() {
   }
   const all = Store.list();
   const byApp = new Map(all.filter(([, g]) => g.steamAppId).map(([id, g]) => [String(g.steamAppId), id]));
-  const byTitle = new Map(all.filter(([, g]) => g.platform === 'PC' && !g.steamAppId).map(([id, g]) => [norm(g.title), id]));
+  const idx = titleIndex(all.filter(([, g]) => !g.steamAppId));
   const upd = [], fresh = [], mine = new Set();
   for (const s of games) {
     if (!s || !s.name) continue;
     mine.add(String(s.appid));
-    const id = byApp.get(String(s.appid)) || byTitle.get(norm(s.name));
+    const id = byApp.get(String(s.appid)) || matchTitle(idx, s.name, 'PC');
     const h = Math.round(s.minutes / 6) / 10;
     if (id) {
       const g = Store.get(id), fromFam = g.format === 'Rodzina Steam';
-      if (fromFam || String(g.steamAppId) !== String(s.appid) || h > (g.hours || 0)) {
-        const n = { ...g, steamAppId: s.appid, hours: Math.max(h, g.hours || 0) || null };
+      if (fromFam || String(g.steamAppId) !== String(s.appid) || h > ((g.pt || {}).steam || 0)) {
+        const n = addPt({ ...g, steamAppId: s.appid }, 'steam', h);
         if (fromFam) { n.format = 'Cyfrowa'; delete n.familyOwner; }
         upd.push([id, n]);
       }
@@ -536,7 +585,7 @@ async function steamImport() {
   const famMap = new Map();
   for (const m of fam || []) for (const s of m.games || []) {
     const k = String(s.appid);
-    if (!s.name || mine.has(k) || byApp.has(k) || byTitle.has(norm(s.name))) continue;
+    if (!s.name || mine.has(k) || byApp.has(k) || matchTitle(idx, s.name, 'PC')) continue;
     if (!famMap.has(k)) famMap.set(k, { appid: s.appid, name: s.name, owners: [] });
     famMap.get(k).owners.push(m.name);
   }
@@ -570,7 +619,7 @@ async function steamImport() {
   $('iGo').onclick = () => {
     const status = $('iSt') ? $('iSt').value : 'backlog';
     const add = boxes('own').filter(b => b.checked).map(b => fresh[b.dataset.i]).map(s => [Store.newId() + s.appid, {
-      title: s.name, platform: 'PC', format: 'Cyfrowa', status, steamAppId: s.appid, hours: s.h || null, added: today(), source: 'steam',
+      title: s.name, platform: 'PC', format: 'Cyfrowa', status, steamAppId: s.appid, hours: s.h || null, pt: s.h ? { steam: s.h } : {}, added: today(), source: 'steam',
     }]);
     const addF = boxes('fam').filter(b => b.checked).map(b => famNew[b.dataset.i]).map(s => [Store.newId() + s.appid, {
       title: s.name, platform: 'PC', format: 'Rodzina Steam', familyOwner: s.owners.join(', '), status, steamAppId: s.appid, added: today(), source: 'steam-family',
@@ -629,8 +678,8 @@ function ggPaste() {
 function ggPreview(rows) {
   const all = Store.list();
   const byGg = new Map(all.filter(([, g]) => g.ggId).map(([id, g]) => [String(g.ggId), id]));
-  const byTitle = new Map(all.map(([id, g]) => [norm(g.title), id]));
-  const plan = rows.map(r => ({ r: { ...r, title: ggClean(r.title) }, stores: [...new Set((r.stores || []).map(ggStore))], id: byGg.get(String(r.ggId)) || byTitle.get(norm(ggClean(r.title))) || null }));
+  const idx = titleIndex(all);
+  const plan = rows.map(r => ({ r: { ...r, title: ggClean(r.title) }, stores: [...new Set((r.stores || []).map(ggStore))], id: byGg.get(String(r.ggId)) || matchTitle(idx, r.title, ggPlatform(r)) || null }));
   const storeCount = {};
   plan.forEach(x => (x.stores.length ? x.stores : ['Inne']).forEach(s => storeCount[s] = (storeCount[s] || 0) + 1));
   const tagged = plan.filter(x => ggStatus(x.r.tags || [])).length;
@@ -673,18 +722,19 @@ function ggPreview(rows) {
         if (!n.rating && rating) n.rating = rating;
         if (!n.cover && cov) n.cover = cov;
         if (extra.length) n.ggTags = extra;
-        if (hrs && hrs > (n.hours || 0)) n.hours = hrs;
-        if (det) { n.scores = det.scores; n.hltb = det.hltb; n.ggSlug = r.slug; }
-        out.push([id, n]);
+        let m = n;
+        for (const [store, h] of Object.entries(r.playtime || {})) m = addPt(m, store, Number(h));
+        if (det) { m.scores = det.scores; m.hltb = det.hltb; m.ggSlug = r.slug; }
+        out.push([id, m]);
       } else {
         out.push([Store.newId(), {
           title: r.title, platform: ggPlatform(r), format: 'Cyfrowa', stores, status: st || def,
           rating, added: (r.added || '').slice(0, 10) || today(), ggId: r.ggId, ggSlug: r.slug, cover: cov, ggTags: extra.length ? extra : undefined, source: 'gg.deals',
-          hours: hrs, scores: det ? det.scores : undefined, hltb: det ? det.hltb : undefined,
+          hours: hrs, pt: Object.fromEntries(Object.entries(r.playtime || {}).map(([k, v]) => [famOf(k), Number(v)])), scores: det ? det.scores : undefined, hltb: det ? det.hltb : undefined,
         }]);
       }
     }
-    Store.putMany(out); closeDlg(); toast(`Zaimportowano ${out.length} gier z GG.deals`);
+    Store.putMany(repairDupHours(idx, out)); closeDlg(); toast(`Zaimportowano ${out.length} gier z GG.deals`);
   };
 }
 
@@ -699,15 +749,15 @@ function exoPlatform(r) {
 const ENV_LABEL = { nintendo: 'Nintendo Switch', xbox: 'Xbox', steam: 'Steam', gog: 'GOG', epic: 'Epic' };
 function exoPreview(rows) {
   const all = Store.list();
-  const byTitle = new Map(all.map(([id, g]) => [norm(g.title), id]));
-  // jedna gra może mieć kilka wpisów (np. Steam i Xbox) – łączymy po tytule
+  const idx = titleIndex(all);
+  // jedna gra może mieć kilka wpisów (np. Steam i GOG) – łączymy po tytule i platformie
   const groups = new Map();
   for (const r of rows) {
-    const k = norm(ggClean(r.title));
-    if (!groups.has(k)) groups.set(k, { title: ggClean(r.title), rows: [] });
+    const plat = exoPlatform(r), k = norm(ggClean(r.title)) + '|' + (pcLike(plat) ? 'pc' : plat);
+    if (!groups.has(k)) groups.set(k, { title: ggClean(r.title), plat, rows: [] });
     groups.get(k).rows.push(r);
   }
-  const plan = [...groups.entries()].map(([k, g]) => ({ ...g, id: byTitle.get(k) || null,
+  const plan = [...groups.values()].map(g => ({ ...g, id: matchTitle(idx, g.title, g.plat),
     minutes: g.rows.reduce((a, r) => a + (r.minutes || 0), 0), last: Math.max(0, ...g.rows.map(r => r.last || 0)), main: g.rows.slice().sort((a, b) => (b.minutes || 0) - (a.minutes || 0))[0] }));
   const matched = plan.filter(x => x.id), fresh = plan.filter(x => !x.id);
   const envCount = {};
@@ -731,24 +781,27 @@ function exoPreview(rows) {
   $('exGo').onclick = () => {
     const out = [], dt = ts => { if (!ts) return ''; const d = new Date(ts * 1000); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
     for (const x of matched) {
-      const g = Store.get(x.id), n = { ...g }, h = Math.round(x.minutes / 6) / 10;
-      if (h > (n.hours || 0)) n.hours = h;
+      const g = Store.get(x.id);
+      let n = { ...g };
+      for (const r of x.rows) n = addPt(n, r.env, Math.round((r.minutes || 0) / 6) / 10);
       if (x.last && dt(x.last) > (n.lastPlayed || '')) n.lastPlayed = dt(x.last);
       const ach = x.rows.filter(r => r.awards && r.awards[1]).map(r => r.awards);
       if (ach.length) n.achievements = ach.reduce((a, b) => [a[0] + b[0], a[1] + b[1]], [0, 0]);
-      if (n.hours !== g.hours || n.lastPlayed !== g.lastPlayed || JSON.stringify(n.achievements) !== JSON.stringify(g.achievements)) out.push([x.id, n]);
+      out.push([x.id, n]);
     }
     const st = $('exSt') ? $('exSt').value : 'played';
     for (const x of fresh.length ? pick() : []) {
       const ach = x.rows.filter(r => r.awards && r.awards[1]).map(r => r.awards);
       out.push([Store.newId(), {
-        title: x.title, platform: exoPlatform(x.main), format: 'Cyfrowa', status: st, hours: Math.round(x.minutes / 6) / 10 || null,
+        title: x.title, platform: x.plat, format: 'Cyfrowa', status: st, hours: Math.round(x.minutes / 6) / 10 || null,
+        pt: Object.fromEntries(x.rows.filter(r => r.minutes).map(r => [famOf(r.env), Math.round(r.minutes / 6) / 10])),
         lastPlayed: dt(x.last), added: today(), source: 'exophase', exoEnv: [...new Set(x.rows.map(r => r.env))],
         achievements: ach.length ? ach.reduce((a, b) => [a[0] + b[0], a[1] + b[1]], [0, 0]) : undefined,
       }]);
     }
-    if (out.length) Store.putMany(out);
-    closeDlg(); toast(`Exophase: zapisano ${out.length} gier`);
+    const fixed = repairDupHours(idx, out);
+    if (fixed.length) Store.putMany(fixed);
+    closeDlg(); toast(`Exophase: zapisano ${fixed.length} gier`);
   };
 }
 
