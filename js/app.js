@@ -154,6 +154,8 @@ function renderShelf() {
   }[so];
   list.sort((a, b) => filter === 'next' ? a[1].next - b[1].next : by(a[1], b[1]));
   curList = list.map(([id]) => id);
+  const nf = [pf, sf].filter(Boolean).length + (so !== 'upd' ? 1 : 0);
+  $('fBtn').textContent = nf ? `Filtry (${nf})` : 'Filtry';
   $('count').textContent = list.length === all.length ? `${all.length} ${plural(all.length).replace('grę', 'gra')} na półce` : `${list.length} z ${all.length}`;
   $('vGrid').setAttribute('aria-pressed', viewMode === 'grid'); $('vList').setAttribute('aria-pressed', viewMode === 'list');
   $('grid').className = (viewMode === 'list' ? 'list' : 'grid') + (selecting ? ' selecting' : '');
@@ -185,11 +187,12 @@ function setSelecting(on) {
   selecting = on; if (!on) selected.clear();
   $('selBtn').setAttribute('aria-pressed', on); $('selBtn').textContent = on ? 'Zaznaczanie…' : 'Zaznacz';
   $('selbar').hidden = !on;
+  document.body.classList.toggle('selmode', on);
   render();
 }
 function updateSelBar() {
-  $('selN').textContent = selected.size + ' zaznaczonych';
   $('selDel').textContent = 'Usuń'; $('selDel').dataset.armed = '';
+  $('selN').textContent = selected.size + (matchMedia('(max-width:640px)').matches ? ' zazn.' : ' zaznaczonych');
   $('selSt').disabled = $('selDel').disabled = $('selNext').disabled = !selected.size;
 }
 function toggleSel(id, el) {
@@ -209,7 +212,7 @@ $('selSt').onchange = e => {
 $('selDel').onclick = () => {
   if (!selected.size) return;
   const b = $('selDel');
-  if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = `Na pewno usunąć ${selected.size}?`; return; }
+  if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = `Usunąć ${selected.size}?`; return; }
   const ids = [...selected], prev = ids.map(id => [id, Store.get(id)]);
   Store.removeMany(ids); selected.clear(); render();
   toast(`Usunięto ${ids.length} ${plural(ids.length)}`, () => Store.putMany(prev));
@@ -1022,6 +1025,7 @@ document.body.addEventListener('keydown', e => {
 });
 ['q', 'pf', 'sf', 'sort'].forEach(i => $(i).addEventListener('input', () => { shown = PAGE; render(); }));
 ['jYear', 'sYear'].forEach(i => $(i).addEventListener('input', render));
+$('fBtn').onclick = () => { const t = document.querySelector('.tools'), o = !t.classList.contains('open'); t.classList.toggle('open', o); $('fBtn').setAttribute('aria-expanded', o); };
 const setView = v => { viewMode = v; try { localStorage.setItem('gry-view', v); } catch (_) { } render(); };
 $('vGrid').onclick = () => setView('grid'); $('vList').onclick = () => setView('list');
 

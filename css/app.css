@@ -249,3 +249,22 @@ code{background:var(--bg);padding:1px 6px;border-radius:6px;overflow-wrap:anywhe
 #jTabs{align-items:center;flex-wrap:wrap}
 #jTabs select{min-height:34px;margin-left:6px}
 #jTabs button[aria-pressed=false]{opacity:.65}
+
+/* zaznaczanie i filtry na telefonie */
+#fBtn{display:none}
+.selbar .s,.selbar .br{display:none}
+body.selmode main{padding-bottom:90px}
+@media(max-width:640px){
+  #fBtn{display:inline-flex;align-items:center}
+  .tools input{flex:1 1 100%}
+  .grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+  .tools select{display:none}
+  .tools.open select{display:block;flex:1 1 100%}
+  .selbar{left:0;right:0;transform:none;max-width:none;bottom:calc(58px + env(safe-area-inset-bottom));border-radius:14px 14px 0 0;padding:8px;gap:6px}
+  .selbar button,.selbar select{min-height:36px;font-size:13px;padding:0 10px}
+  .selbar .l{display:none}.selbar .s{display:inline}
+  #selN{order:1;font-size:13px;padding:0 2px}#selAll{order:2}#selNone{order:3}#selDone{order:4;margin-left:auto}
+  .selbar .br{display:block;order:5;flex-basis:100%;height:0}
+  #selSt{order:6;flex:1 1 0}#selNext{order:7}#selDel{order:8}
+  body.selmode main{padding-bottom:130px}
+}
