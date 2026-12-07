@@ -209,3 +209,13 @@ code{background:var(--bg);padding:1px 6px;border-radius:6px;overflow-wrap:anywhe
 
 .foot{max-width:1240px;margin:0 auto;padding:20px max(4vw,16px) 32px;font-size:12px;color:var(--mut)}
 .foot a,.card a{color:inherit}
+
+/* sklepy w formularzu */
+.lab{display:block;font-size:13px;font-weight:600;margin-bottom:6px}
+.stores{display:flex;flex-wrap:wrap;gap:6px}
+.stc{min-height:32px;border-radius:999px;padding:0 12px;font-size:13px;font-weight:500;background:var(--bg);color:var(--mut)}
+.stc[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.stc[aria-pressed=true]::before{content:"✓ "}
+.addst{display:flex;gap:6px;margin-top:8px}
+.addst input{flex:1;min-height:36px}
+.addst button{min-height:36px}

@@ -6,6 +6,7 @@ const ST_HINT = { backlog: 'czeka na zagranie', playing: 'gram teraz', completed
 const FINISHED = ['completed', 'maxed'];            // liczą się jako ukończone
 const ENDED = ['completed', 'maxed', 'played', 'retired', 'abandoned']; // dostają datę zakończenia
 const PF = { 'PC': '--pc', 'Xbox Series X': '--xbox', 'Nintendo Switch 2': '--switch', 'GeForce Now': '--gfn', 'Inna': '--inna' };
+const STORES = ['Steam', 'GOG', 'Epic', 'Amazon', 'Microsoft Store', 'Nintendo eShop', 'Ubisoft Connect', 'EA App', 'Battle.net', 'itch.io', 'PlayStation Store'];
 const FORMATS = ['Cyfrowa', 'Pudełkowa', 'Rodzina Steam', 'Subskrypcja', 'Chmura'];
 const MON = ['sty', 'lut', 'mar', 'kwi', 'maj', 'cze', 'lip', 'sie', 'wrz', 'paź', 'lis', 'gru'];
 const PAGE = 120;
@@ -28,7 +29,7 @@ const infoLine = g => {
   if (g.lastPlayed) parts.push(`<span>grane ${fmt(g.lastPlayed)}</span>`);
   return parts.length ? `<div class="meta">${parts.join('')}</div>` : '';
 };
-const storesOf = g => g.stores && g.stores.length ? g.stores : g.steamAppId && g.format !== 'Rodzina Steam' ? ['Steam'] : [];
+const storesOf = g => Array.isArray(g.stores) ? g.stores : g.steamAppId && g.format !== 'Rodzina Steam' ? ['Steam'] : [];
 const plural = n => n === 1 ? 'grę' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'gry' : 'gier';
 const norm = t => String(t || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[™®©]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 
@@ -303,11 +304,23 @@ function gameForm(id) {
     <label>Zakończona<input name="finished" type="date" value="${esc(g.finished)}"></label>
     <label>Godziny gry<input name="hours" type="number" min="0" step="0.1" inputmode="decimal" value="${esc(g.hours)}"></label>
     <label class="ck"><input name="priority" type="checkbox" ${g.priority ? 'checked' : ''}> Priorytet w backlogu</label>
+    <div class="w"><span class="lab">Sklepy</span><div class="stores" id="fStores"></div>
+      <div class="addst"><input id="fStoreNew" type="text" placeholder="Inny sklep, np. Humble" maxlength="40" autocomplete="off"><button type="button" id="fStoreAdd">Dodaj</button></div></div>
     <label class="w">Notatki<textarea name="notes" rows="3" maxlength="2000">${esc(g.notes)}</textarea></label>
     ${details(g)}
   </div><div class="dbtn"><button type="button" id="delBtn" style="visibility:${id ? 'visible' : 'hidden'}">Usuń</button>
   <span><button type="button" id="cancel">Anuluj</button><button class="pri" type="submit">Zapisz</button></span></div></form>`);
   const F = $('gf');
+  const pick = new Set(storesOf(g));
+  const known = [...new Set([...STORES, ...Store.list().flatMap(([, x]) => storesOf(x)), ...pick])];
+  const drawStores = () => {
+    $('fStores').innerHTML = known.map(s => `<button type="button" class="stc" aria-pressed="${pick.has(s)}" data-st="${esc(s)}">${esc(s)}</button>`).join('');
+  };
+  drawStores();
+  $('fStores').onclick = e => { const b = e.target.closest('[data-st]'); if (!b) return; const s = b.dataset.st; pick.has(s) ? pick.delete(s) : pick.add(s); drawStores(); };
+  const addStore = () => { const v = $('fStoreNew').value.trim(); if (!v) return; if (!known.includes(v)) known.push(v); pick.add(v); $('fStoreNew').value = ''; drawStores(); };
+  $('fStoreAdd').onclick = addStore;
+  $('fStoreNew').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addStore(); } };
   $('cancel').onclick = closeDlg;
   $('delBtn').onclick = () => { const old = Store.get(id); Store.remove(id); lastDel = [id, old]; closeDlg(); toast('Usunięto „' + old.title + '”', true); };
   F.onsubmit = e => {
@@ -319,6 +332,7 @@ function gameForm(id) {
       n[el.name] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? (el.value === '' ? null : Number(el.value)) : el.value.trim();
     }
     if (!n.title) return;
+    n.stores = [...pick];
     if (n.status === 'playing' && !n.started) n.started = today();
     if (ENDED.includes(n.status) && !n.finished) n.finished = today();
     if (!ENDED.includes(n.status) && n.status !== 'playing' && n.finished && old && old.status !== n.status) n.finished = '';
