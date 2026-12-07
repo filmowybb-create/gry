@@ -177,7 +177,7 @@ async function steamImport() {
     const j = await r.json().catch(() => null);
     if (!j) throw new Error('Pod adresem ' + url + ' nie odpowiada Worker z kodu Półki gier (błąd ' + r.status + '). Sprawdź adres w Ustawieniach i czy wkleiłeś kod Workera i kliknąłeś Deploy.');
     if (!r.ok) throw new Error(j.error || 'Błąd ' + r.status);
-    games = j.games || []; fam = Array.isArray(j.family) ? j.family : [];
+    games = j.games || []; fam = Array.isArray(j.family) ? j.family : null;
   } catch (e) {
     openDlg(`<h2>Import ze Steam</h2><p>Nie udało się pobrać biblioteki: ${esc(e instanceof TypeError ? 'Worker nie odpowiada albo odpowiada bez zgody dla tej strony (CORS). Otwórz adres Workera w nowej karcie: powinien pokazać {"error":"Zły token aplikacji"}. Jeśli widzisz „Hello World!” albo stronę błędu Cloudflare, wklej ponownie kod Workera i kliknij Deploy.' : e.message)}</p><div class="dbtn"><span></span><button id="x">Zamknij</button></div>`);
     $('x').onclick = closeDlg; return;
@@ -203,12 +203,14 @@ async function steamImport() {
   fresh.sort((a, b) => b.minutes - a.minutes || a.name.localeCompare(b.name, 'pl'));
   // Gry rodziny, których nie masz i których nie ma jeszcze na półce
   const famMap = new Map();
-  for (const m of fam) for (const s of m.games || []) {
+  for (const m of fam || []) for (const s of m.games || []) {
     const k = String(s.appid);
     if (!s.name || mine.has(k) || byApp.has(k) || byTitle.has(norm(s.name))) continue;
     if (!famMap.has(k)) famMap.set(k, { appid: s.appid, name: s.name, owners: [] });
     famMap.get(k).owners.push(m.name);
   }
+  const famNote = fam === null ? 'Worker w Cloudflare ma starą wersję kodu, więc nie pobiera gier rodziny. Wklej nowy kod Workera z GitHuba i kliknij Deploy.' : !fam.length ? 'Worker nie widzi zmiennej FAMILY. Dodaj ją w Settings → Variables and Secrets (typ Text) i kliknij Deploy.' : '';
+  fam = fam || [];
   const famNew = [...famMap.values()].sort((a, b) => a.name.localeCompare(b.name, 'pl'));
   const famErr = fam.filter(m => m.error);
   const rows = (arr, kind, checked, extra) => arr.map((s, i) => `<label><input type="checkbox" data-k="${kind}" data-i="${i}" ${checked ? 'checked' : ''}><span class="t">${esc(s.name)}</span><span class="h">${esc(extra(s))}</span></label>`).join('');
@@ -216,6 +218,7 @@ async function steamImport() {
     <p>Na Steam masz <b>${games.length}</b> gier. ${upd.length ? `Na półce zaktualizuję <b>${upd.length}</b> (godziny i okładki). ` : ''}${fresh.length ? `Twoje nowe gry: <b>${fresh.length}</b>.` : 'Nie masz nowych gier.'}</p>
     ${fresh.length ? `<div class="acts"><button data-s="own:all">Zaznacz wszystkie</button><button data-s="own:none">Odznacz</button><button data-s="own:played">Tylko grane</button></div>
     <div class="imp">${rows(fresh, 'own', true, s => s.minutes ? s.h + ' h' : 'nie grane')}</div>` : ''}
+    ${famNote ? `<h3>Z rodziny Steam</h3><p class="mut">${esc(famNote)}</p>` : ''}
     ${fam.length ? `<h3>Z rodziny Steam</h3>
     <p class="mut">${famNew.length ? `Gry rodziny, których nie masz: <b>${famNew.length}</b>. Zaznacz te, które chcesz mieć na półce.` : 'Brak nowych gier z rodziny.'}</p>
     ${famErr.length ? `<p class="mut" style="font-size:14px">Nie udało się pobrać: ${famErr.map(m => esc(m.name) + ' (' + esc(m.error) + ')').join(', ')}.</p>` : ''}
