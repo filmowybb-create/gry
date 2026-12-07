@@ -71,6 +71,8 @@ function polkaExport() {
   /* ---------- GG.deals ---------- */
   const base = location.origin + location.pathname;
   const CACHE = 'polka-gg-details';
+  const BLOCKED = 'GG.deals chwilowo wstrzymał pobieranie (zabezpieczenie przed botami). Odczekaj 15–30 minut, odśwież stronę – jeśli pojawi się weryfikacja „czy jesteś człowiekiem”, potwierdź ją – i uruchom zakładkę ponownie. Pobierze tylko brakujące gry.';
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
   let cache = {};
   try { cache = JSON.parse(localStorage.getItem(CACHE) || '{}'); } catch (_) { }
 
@@ -78,7 +80,9 @@ function polkaExport() {
     const seen = new Map();
     for (const [type, kind] of [[1, 'game'], [3, 'bundle']]) {
       for (let p = 1; p < 400; p++) {
-        const d = new DOMParser().parseFromString(await (await fetch(base + '?type=' + type + '&sort=played_time&page=' + p, { credentials: 'include' })).text(), 'text/html');
+        const res = await fetch(base + '?type=' + type + '&sort=played_time&page=' + p, { credentials: 'include' });
+        if (!res.ok || res.headers.get('cf-mitigated')) throw new Error(BLOCKED);
+        const d = new DOMParser().parseFromString(await res.text(), 'text/html');
         const its = [...d.querySelectorAll('.collection-item')];
         for (const e of its) {
           const id = e.dataset.containerGameId;
@@ -112,6 +116,7 @@ function polkaExport() {
   // Strona gry: oceny i HowLongToBeat. Czytamy tylko początek strony, do sekcji HLTB.
   async function details(slug) {
     const r = await fetch('/game/' + slug + '/', { credentials: 'include' });
+    if (r.status === 429 || r.status === 403 || r.headers.get('cf-mitigated')) return 'blocked';
     if (!r.ok) return null;
     const rd = r.body.getReader(), dec = new TextDecoder();
     let s = '';
@@ -138,25 +143,34 @@ function polkaExport() {
   const fast = btn('Szybko: lista, sklepy, statusy, czas gry', true);
   const full = btn('Pełny: też oceny i HowLongToBeat');
   const cached = Object.keys(cache).length;
-  box.append(fast, full, el('p', 'Pełny eksport przy pierwszym razie trwa kilka minut (ok. 0,1 s na grę). Wyniki są zapamiętywane w tej przeglądarce, więc kolejne eksporty pobiorą tylko nowe gry.' + (cached ? ' Zapamiętane: ' + cached + '.' : ''), 'font-size:14px;color:#6a6570'));
+  box.append(fast, full, el('p', 'Pełny eksport pobiera gry powoli, żeby GG.deals nie zablokował pobierania – przy pierwszym razie może to potrwać ok. 40 minut dla 1000 gier. Postęp jest zapamiętywany w tej przeglądarce, więc możesz przerwać w dowolnej chwili, a kolejne eksporty pobiorą tylko brakujące gry.' + (cached ? ' Zapamiętane: ' + cached + '.' : ''), 'font-size:14px;color:#6a6570'));
   const go = async withDetails => {
     let games;
-    try { games = await list(); } catch (e) { status('Nie udało się pobrać kolekcji (' + e.message + '). Odśwież stronę i spróbuj ponownie.'); return; }
+    try { games = await list(); } catch (e) { status(e.message === BLOCKED ? BLOCKED : 'Nie udało się pobrać kolekcji (' + e.message + '). Odśwież stronę i spróbuj ponownie.'); return; }
     let note = '';
     if (withDetails) {
-      const week = 30 * 864e5, todo = games.filter(g => g.slug && !(cache[g.slug] && Date.now() - cache[g.slug].ts < week));
-      let n = 0, fail = 0;
-      const worker = async () => {
-        while (todo.length) {
-          const g = todo.shift();
-          try { const det = await details(g.slug); if (det) cache[g.slug] = det; else fail++; } catch (_) { fail++; }
-          n++;
-          if (n % 10 === 0) { status('Pobieram oceny i HowLongToBeat… ' + n + ' / ' + (n + todo.length)); try { localStorage.setItem(CACHE, JSON.stringify(cache)); } catch (_) { } }
-        }
-      };
-      await Promise.all([worker(), worker(), worker(), worker()]);
-      try { localStorage.setItem(CACHE, JSON.stringify(cache)); } catch (_) { }
-      if (fail) note = 'Dla ' + fail + ' gier nie udało się pobrać ocen – uruchom pełny eksport jeszcze raz, pobierze tylko brakujące.';
+      const month = 30 * 864e5, todo = games.filter(g => g.slug && !(cache[g.slug] && Date.now() - cache[g.slug].ts < month));
+      let n = 0, fail = 0, stop = false, blocked = false;
+      const t0 = Date.now();
+      box.textContent = '';
+      const prog = el('p'), stopBtn = btn('Przerwij i eksportuj to, co już jest');
+      stopBtn.onclick = () => { stop = true; stopBtn.disabled = true; stopBtn.textContent = 'Kończę…'; };
+      box.append(el('b', 'Półka gier: oceny i HowLongToBeat'), prog, el('p', 'Pobieram powoli, gra po grze, żeby GG.deals nie zablokował pobierania. Możesz zostawić kartę otwartą i zająć się czymś innym. Postęp jest zapisywany – po przerwaniu następny raz zacznie od brakujących gier.', 'font-size:14px;color:#6a6570'), stopBtn);
+      for (const g of todo) {
+        if (stop) break;
+        const left = todo.length - n, eta = n ? Math.ceil((Date.now() - t0) / n * left / 60000) : Math.ceil(left * 2.5 / 60);
+        prog.textContent = 'Gra ' + (n + 1) + ' z ' + todo.length + ' – zostało ok. ' + eta + ' min.';
+        let det = null;
+        try { det = await details(g.slug); } catch (_) { det = null; }
+        if (det === 'blocked') { blocked = true; break; }
+        if (det) { cache[g.slug] = det; try { localStorage.setItem(CACHE, JSON.stringify(cache)); } catch (_) { } } else fail++;
+        n++;
+        await sleep(1800 + Math.random() * 1200);
+      }
+      const missing = todo.length - n;
+      if (blocked) note = BLOCKED + ' Brakuje jeszcze ' + missing + ' gier – możesz już teraz zaimportować to, co jest.';
+      else if (stop) note = 'Przerwano. Brakuje jeszcze ' + missing + ' gier – uruchom pełny eksport ponownie, gdy zechcesz.';
+      if (fail) note += (note ? ' ' : '') + 'Dla ' + fail + ' gier nie udało się pobrać strony.';
     }
     for (const g of games) if (cache[g.slug]) { const { ts, ...det } = cache[g.slug]; g.details = det; }
     done({ source: 'gg.deals', v: 2, exported: new Date().toISOString(), games }, games.length, note);
