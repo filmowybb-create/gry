@@ -18,7 +18,9 @@ const pd = s => { if (!s) return null; const [y, m, d] = s.split('-').map(Number
 const days = (a, b) => { const x = pd(a), y = pd(b) || pd(today()); return x ? Math.max(0, Math.round((y - x) / 864e5)) : null; };
 const fmt = s => { const d = pd(s); return d ? d.getDate() + ' ' + MON[d.getMonth()] + ' ' + d.getFullYear() : ''; };
 const col = p => 'var(' + (PF[p] || '--inna') + ')';
-const cover = g => g.steamAppId ? `<img loading="lazy" alt="" src="https://cdn.cloudflare.steamstatic.com/steam/apps/${encodeURIComponent(g.steamAppId)}/header.jpg" onerror="this.remove()">` : '';
+const cover = g => g.steamAppId ? `<img loading="lazy" alt="" src="https://cdn.cloudflare.steamstatic.com/steam/apps/${encodeURIComponent(g.steamAppId)}/header.jpg" onerror="this.remove()">`
+  : g.cover && /^https:\/\/img\.gg\.deals\//.test(g.cover) ? `<img loading="lazy" alt="" src="${esc(g.cover)}" onerror="this.remove()">` : '';
+const storesOf = g => g.stores && g.stores.length ? g.stores : g.steamAppId && g.format !== 'Rodzina Steam' ? ['Steam'] : [];
 const plural = n => n === 1 ? 'grę' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'gry' : 'gier';
 const norm = t => String(t || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[™®©]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 
@@ -52,8 +54,10 @@ function render() {
   const counts = { all: all.length }; for (const k in ST) counts[k] = all.filter(([, g]) => g.status === k).length;
   $('tabs').innerHTML = [['all', 'Wszystkie'], ...Object.entries(ST)].map(([k, l]) => `<button aria-pressed="${filter === k}" data-f="${k}">${l} <span class="mut">${counts[k]}</span></button>`).join('');
 
-  const q = norm($('q').value), pf = $('pf').value, so = $('sort').value;
-  const list = all.filter(([, g]) => (filter === 'all' || g.status === filter) && (!pf || g.platform === pf) && (!q || norm(g.title + ' ' + (g.notes || '') + ' ' + (g.familyOwner || '')).includes(q)));
+  const q = norm($('q').value), pf = $('pf').value, sf = $('sf').value, so = $('sort').value;
+  const stores = [...new Set(all.flatMap(([, g]) => storesOf(g)))].sort();
+  $('sf').innerHTML = '<option value="">Wszystkie sklepy</option>' + stores.map(s => `<option ${s === sf ? 'selected' : ''}>${esc(s)}</option>`).join('');
+  const list = all.filter(([, g]) => (filter === 'all' || g.status === filter) && (!pf || g.platform === pf) && (!sf || storesOf(g).includes(sf)) && (!q || norm(g.title + ' ' + (g.notes || '') + ' ' + (g.familyOwner || '')).includes(q)));
   const by = {
     upd: (a, b) => (b.updated || 0) - (a.updated || 0), title: (a, b) => a.title.localeCompare(b.title, 'pl'),
     pri: (a, b) => (!!b.priority - !!a.priority) || a.title.localeCompare(b.title, 'pl'), hours: (a, b) => (b.hours || 0) - (a.hours || 0),
@@ -65,7 +69,7 @@ function render() {
     const act = g.status === 'playing' ? `<button data-a="fin" data-id="${esc(id)}">Completed</button><button data-a="shelve" data-id="${esc(id)}">Shelved</button>` : !FINISHED.includes(g.status) ? `<button data-a="start" data-id="${esc(id)}">Zacznij</button>` : '';
     return `<div class="box" tabindex="0" data-open="${esc(id)}" style="--c:${col(g.platform)}">${cover(g)}<div class="in">
       <h4>${g.priority ? '<span class="star" title="Priorytet">★</span> ' : ''}${esc(g.title)}</h4>
-      <div class="meta"><span>${esc(g.platform)}</span><span>${esc(g.format || '')}${g.familyOwner ? ' · ' + esc(g.familyOwner) : ''}</span>${g.rating ? `<span>ocena ${esc(g.rating)}/10</span>` : ''}${g.hours ? `<span>${esc(g.hours)} h</span>` : ''}</div>
+      <div class="meta"><span>${esc(g.platform)}</span><span>${esc(storesOf(g).join(', ') || g.format || '')}${g.familyOwner ? ' · ' + esc(g.familyOwner) : ''}</span>${g.rating ? `<span>ocena ${esc(g.rating)}/10</span>` : ''}${g.hours ? `<span>${esc(g.hours)} h</span>` : ''}</div>
       <div class="meta"><span class="chip">${ST[g.status] || ''}</span>${g.started ? `<span>start ${fmt(g.started)}</span>` : ''}${g.finished ? `<span>koniec ${fmt(g.finished)}</span>` : ''}${d != null ? `<span>${d} dni</span>` : ''}</div>
       ${act ? `<div class="acts">${act}</div>` : ''}</div></div>`;
   }).join('') : `<div class="empty">${all.length ? 'Brak gier dla tych filtrów.' : 'Półka jest pusta. Dodaj grę przyciskiem „+ Dodaj grę”, zaimportuj bibliotekę Steam albo wczytaj kopię zapasową w ustawieniach.'}</div>`;
@@ -135,6 +139,9 @@ function settings() {
     <p class="mut">Adres Twojego Workera Cloudflare i token aplikacji (instrukcja w README). Zapisują się na Dysku, więc wpisujesz je raz.</p>
     <div class="f"><label class="w">Adres Workera<input id="wUrl" type="url" placeholder="https://polka-steam.TWOJA-NAZWA.workers.dev" value="${esc(sm.workerUrl)}"></label>
     <label class="w">Token aplikacji (APP_TOKEN)<input id="wTok" type="password" autocomplete="off" value="${esc(sm.token)}"></label></div>
+    <h3>GG.deals</h3>
+    <p class="mut">Przeciągnij ten przycisk na pasek zakładek przeglądarki: <a class="chip" id="ggBm2" href="#">Półka gier – eksport</a>. Potem otwórz swoją kolekcję na gg.deals i kliknij zakładkę.</p>
+    <div class="acts"><button id="ggOpen">Wklej z GG.deals</button></div>
     <h3>Kopia zapasowa</h3>
     <div class="acts"><button id="bExp">Pobierz kopię (JSON)</button><label class="mut" style="display:flex;align-items:center;gap:8px">Wczytaj z pliku <input type="file" id="bImp" accept=".json,application/json"></label></div>
     <p class="mut" style="font-size:14px">Wczytasz tu też kopię skopiowaną z wersji testowej w Claude.</p>
@@ -149,6 +156,8 @@ function settings() {
   };
   if ($('sOut')) $('sOut').onclick = () => { G.signOut(); Store.setSettings({ googleOn: false }); banner(''); setSync(); settings(); };
   if ($('sNow')) $('sNow').onclick = () => doSync(true);
+  $('ggBm2').href = bookmarklet(); $('ggBm2').onclick = e => { e.preventDefault(); toast('Przeciągnij ten przycisk na pasek zakładek'); };
+  $('ggOpen').onclick = ggPaste;
   $('bExp').onclick = () => {
     const blob = new Blob([JSON.stringify(Store.exportData(), null, 1)], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'polka-gier-' + today() + '.json'; a.click();
@@ -255,6 +264,99 @@ async function steamImport() {
   };
 }
 
+const GG_EXPORT_SRC = "async function ggExport() {\n  if (!/(^|\\.)gg\\.deals$/.test(location.hostname) || !/\\/collection\\//.test(location.pathname)) {\n    alert('Otw\u00f3rz swoj\u0105 kolekcj\u0119 na gg.deals (np. link \u201eUdost\u0119pnij\u201d) i kliknij zak\u0142adk\u0119 jeszcze raz.');\n    return;\n  }\n  const base = location.origin + location.pathname;\n  const box = document.createElement('div');\n  box.style.cssText = 'position:fixed;z-index:2147483647;inset:20px;max-width:640px;margin:auto;height:fit-content;background:#fff;color:#17151b;border-radius:16px;padding:20px;font:16px/1.5 system-ui,sans-serif;box-shadow:0 20px 60px rgba(0,0,0,.5)';\n  box.textContent = 'P\u00f3\u0142ka gier: pobieram kolekcj\u0119\u2026';\n  document.body.appendChild(box);\n  const seen = new Map();\n  const txt = el => (el ? el.textContent.trim() : '');\n  try {\n    for (const [type, kind] of [[1, 'game'], [3, 'bundle']]) {\n      for (let p = 1; p < 400; p++) {\n        const r = await fetch(base + '?type=' + type + '&page=' + p, { credentials: 'include' });\n        const d = new DOMParser().parseFromString(await r.text(), 'text/html');\n        const its = [...d.querySelectorAll('.collection-item')];\n        for (const e of its) {\n          const id = e.dataset.containerGameId;\n          if (!id || seen.has(id)) continue;\n          const time = e.querySelector('time[datetime]');\n          const stars = (e.querySelector('.rating-stars') || { getAttribute: () => '' }).getAttribute('aria-label') || '';\n          const img = e.querySelector('img');\n          seen.set(id, {\n            ggId: id,\n            title: e.dataset.gameTitle || txt(e.querySelector('.game-info-title')),\n            kind,\n            stores: [...e.querySelectorAll('.collection-drms .drm .sr-only')].map(txt),\n            tags: [...new Set([...e.querySelectorAll('.badge-user-tag')].map(txt))],\n            added: time ? time.getAttribute('datetime') : '',\n            rating: (stars.match(/(\\d+(?:\\.\\d+)?)\\s*\\/\\s*5/) || [])[1] || '',\n            platforms: [...e.querySelectorAll('.tag-platforms .sr-only')].map(x => x.textContent).join('').replace(/^\\s*Platforms:\\s*/i, ''),\n            img: img ? (img.getAttribute('data-src') || img.getAttribute('src') || '') : '',\n          });\n        }\n        box.textContent = 'P\u00f3\u0142ka gier: pobieram kolekcj\u0119\u2026 ' + seen.size;\n        if (!its.length || !d.querySelector('a[href*=\"page=' + (p + 1) + '\"]')) break;\n      }\n    }\n  } catch (err) {\n    box.textContent = 'P\u00f3\u0142ka gier: nie uda\u0142o si\u0119 pobra\u0107 kolekcji (' + err.message + '). Od\u015bwie\u017c stron\u0119 i spr\u00f3buj ponownie.';\n    return;\n  }\n  const json = JSON.stringify({ source: 'gg.deals', v: 1, exported: new Date().toISOString(), games: [...seen.values()] });\n  box.textContent = '';\n  const h = document.createElement('b'); h.textContent = 'P\u00f3\u0142ka gier: ' + seen.size + ' gier gotowych do przeniesienia';\n  const p = document.createElement('p'); p.textContent = 'Kliknij \u201eKopiuj\u201d, a potem w aplikacji: Ustawienia \u2192 GG.deals \u2192 Wklej z GG.deals.';\n  const ta = document.createElement('textarea'); ta.value = json; ta.readOnly = true;\n  ta.style.cssText = 'width:100%;height:120px;font:12px monospace;margin:8px 0;border:1px solid #ccc;border-radius:8px';\n  const copy = document.createElement('button'); copy.textContent = 'Kopiuj';\n  const close = document.createElement('button'); close.textContent = 'Zamknij';\n  for (const b of [copy, close]) b.style.cssText = 'font:600 16px system-ui;padding:10px 18px;margin-right:8px;border-radius:10px;border:1px solid #ccc;cursor:pointer;background:#fff;color:#17151b';\n  copy.style.background = '#e3412b'; copy.style.color = '#fff'; copy.style.borderColor = '#e3412b';\n  copy.onclick = async () => {\n    try { await navigator.clipboard.writeText(json); } catch (_) { ta.select(); document.execCommand('copy'); }\n    copy.textContent = 'Skopiowano \u2713';\n  };\n  close.onclick = () => box.remove();\n  box.append(h, p, ta, copy, close);\n}";
+/* ---------- GG.deals ---------- */
+const GG_STORE = { 'Steam': 'Steam', 'GOG': 'GOG', 'Epic Games Launcher': 'Epic', 'Prime Gaming': 'Amazon', 'Microsoft Store': 'Microsoft Store', 'Nintendo eShop': 'Nintendo eShop', 'Other': 'Inne' };
+const ggStore = s => GG_STORE[s] || s;
+// GG.deals dopisuje platformę do tytułów konsolowych, np. „Wizordum Nintendo Switch”, „Forza Horizon 6 Xbox Series & PC”
+const ggClean = t => String(t).replace(/\s+(Nintendo Switch(\s*2)?|Xbox(\s+(One|Series(\s+X\|S)?))?((\s*&\s*(Xbox\s+)?(One|Series|PC|Windows))*))\s*$/i, '').trim() || String(t);
+function ggStatus(tags) {
+  for (const t of tags.map(x => x.toLowerCase())) {
+    if (t.includes('beaten') || t.includes('completed')) return 'completed';
+    if (t.includes('maxed')) return 'maxed';
+    if (t.includes('playing')) return 'playing';
+    if (t.includes('played')) return 'played';
+    if (t.includes('retired')) return 'retired';
+    if (t.includes('shelved')) return 'shelved';
+    if (t.includes('abandon') || t.includes('dropped')) return 'abandoned';
+    if (t.includes('backlog')) return 'backlog';
+  }
+  return '';
+}
+function ggPlatform(g) {
+  const p = g.platforms || '', s = g.stores || [];
+  if (s.includes('Nintendo eShop') || (/Nintendo Switch/.test(p) && !/Windows|Mac|Linux/.test(p))) return 'Nintendo Switch 2';
+  if ((s.length === 1 && s[0] === 'Microsoft Store' && /Xbox/.test(p)) || (/Xbox/.test(p) && !/Windows|Mac|Linux/.test(p))) return 'Xbox Series X';
+  return 'PC';
+}
+const bookmarklet = () => 'javascript:' + encodeURIComponent('(' + GG_EXPORT_SRC + ')()');
+
+function ggPaste() {
+  openDlg(`<h2>Import z GG.deals</h2>
+    <p>Na stronie swojej kolekcji GG.deals kliknij zakładkę „Półka gier – eksport”, potem „Kopiuj”, i wklej tutaj.</p>
+    <div class="f"><label class="w">Dane z GG.deals<textarea id="ggTxt" rows="6" placeholder='{"source":"gg.deals", …}'></textarea></label></div>
+    <p class="mut" style="font-size:14px">Nie masz jeszcze zakładki? Przeciągnij ten przycisk na pasek zakładek: <a class="chip" id="ggBm" href="#">Półka gier – eksport</a></p>
+    <div class="dbtn"><button id="ggX">Anuluj</button><button class="pri" id="ggNext">Dalej</button></div>`);
+  $('ggBm').href = bookmarklet();
+  $('ggBm').onclick = e => { e.preventDefault(); toast('Przeciągnij ten przycisk na pasek zakładek'); };
+  $('ggX').onclick = closeDlg;
+  $('ggNext').onclick = () => {
+    let data;
+    try { data = JSON.parse($('ggTxt').value.trim()); } catch (_) { toast('To nie wygląda na dane z GG.deals – skopiuj je jeszcze raz'); return; }
+    if (!data || data.source !== 'gg.deals' || !Array.isArray(data.games)) { toast('To nie wygląda na dane z GG.deals'); return; }
+    ggPreview(data.games.filter(g => g && g.title && g.ggId));
+  };
+}
+
+function ggPreview(rows) {
+  const all = Store.list();
+  const byGg = new Map(all.filter(([, g]) => g.ggId).map(([id, g]) => [String(g.ggId), id]));
+  const byTitle = new Map(all.map(([id, g]) => [norm(g.title), id]));
+  const plan = rows.map(r => ({ r: { ...r, title: ggClean(r.title) }, stores: [...new Set((r.stores || []).map(ggStore))], id: byGg.get(String(r.ggId)) || byTitle.get(norm(ggClean(r.title))) || null }));
+  const storeCount = {};
+  plan.forEach(x => (x.stores.length ? x.stores : ['Inne']).forEach(s => storeCount[s] = (storeCount[s] || 0) + 1));
+  const tagged = plan.filter(x => ggStatus(x.r.tags || [])).length;
+  openDlg(`<h2>Import z GG.deals</h2>
+    <p>W kolekcji jest <b>${plan.length}</b> gier (bez DLC). Na półce jest już <b>${plan.filter(x => x.id).length}</b> z nich (dopiszę sklepy i statusy z GG.deals). ${tagged ? `<b>${tagged}</b> ma Twój tag statusu.` : ''}</p>
+    <h3>Ze sklepów</h3>
+    <div class="imp" id="ggS">${Object.entries(storeCount).sort((a, b) => b[1] - a[1]).map(([s, n]) => `<label><input type="checkbox" data-s="${esc(s)}" checked><span class="t">${esc(s)}</span><span class="h">${n}</span></label>`).join('')}</div>
+    <div class="f" style="margin-top:12px"><label class="ck w"><input type="checkbox" id="ggOnlyTag"> Dodaj tylko gry z tagiem statusu (reszta pominięta)</label>
+    <label class="w">Status gier bez tagu<select id="ggSt">${Object.entries(ST).map(([k, l]) => `<option value="${k}">${l} – ${ST_HINT[k]}</option>`).join('')}</select></label></div>
+    <div class="dbtn"><button id="ggX">Anuluj</button><button class="pri" id="ggGo">Importuj</button></div>`);
+  const sel = () => {
+    const on = new Set([...$('dlg').querySelectorAll('#ggS input')].filter(b => b.checked).map(b => b.dataset.s));
+    const only = $('ggOnlyTag').checked;
+    return plan.filter(x => (x.stores.length ? x.stores : ['Inne']).some(s => on.has(s)) && (x.id || !only || ggStatus(x.r.tags || [])));
+  };
+  const label = () => { const s = sel(), n = s.filter(x => !x.id).length, u = s.length - n; $('ggGo').textContent = `Dodaj ${n}, zaktualizuj ${u}`; };
+  $('dlg').addEventListener('change', label); label();
+  $('ggX').onclick = closeDlg;
+  $('ggGo').onclick = () => {
+    const def = $('ggSt').value, out = [];
+    for (const { r, stores, id } of sel()) {
+      const st = ggStatus(r.tags || []);
+      const extra = (r.tags || []).filter(t => !ggStatus([t]));
+      const cov = r.img && /^https:\/\/img\.gg\.deals\//.test(r.img) ? r.img.replace('_188xr88', '_376xr176') : '';
+      const rating = r.rating ? Math.round(Number(r.rating) * 2) : null;
+      if (id) {
+        const g = Store.get(id);
+        const n = { ...g, ggId: r.ggId, stores: [...new Set([...(g.stores || []), ...stores])] };
+        if (st) n.status = st;
+        if (!n.rating && rating) n.rating = rating;
+        if (!n.cover && cov) n.cover = cov;
+        if (extra.length) n.ggTags = extra;
+        out.push([id, n]);
+      } else {
+        out.push([Store.newId(), {
+          title: r.title, platform: ggPlatform(r), format: 'Cyfrowa', stores, status: st || def,
+          rating, added: (r.added || '').slice(0, 10) || today(), ggId: r.ggId, cover: cov, ggTags: extra.length ? extra : undefined, source: 'gg.deals',
+        }]);
+      }
+    }
+    Store.putMany(out); closeDlg(); toast(`Zaimportowano ${out.length} gier z GG.deals`);
+  };
+}
+
 /* ---------- synchronizacja z Dyskiem ---------- */
 let syncTimer = null, authBusy = false;
 function setSync(txt) {
@@ -288,7 +390,12 @@ window.addEventListener('online', () => { if (G.hasValidToken()) doSync(false); 
 $('pf').innerHTML = '<option value="">Wszystkie platformy</option>' + Object.keys(PF).map(p => `<option>${p}</option>`).join('');
 $('addBtn').onclick = () => gameForm();
 $('setBtn').onclick = settings;
-$('steamBtn').onclick = steamImport;
+$('steamBtn').onclick = () => {
+  openDlg(`<h2>Import</h2><p>Skąd chcesz pobrać gry?</p>
+    <div class="acts"><button class="pri" id="imSteam">Steam (z godzinami i rodziną)</button><button class="pri" id="imGg">GG.deals (wszystkie sklepy)</button></div>
+    <div class="dbtn"><span></span><button id="imX">Anuluj</button></div>`);
+  $('imSteam').onclick = steamImport; $('imGg').onclick = ggPaste; $('imX').onclick = closeDlg;
+};
 document.body.addEventListener('click', e => {
   const b = e.target.closest('[data-a]');
   if (b) {
@@ -305,7 +412,7 @@ document.body.addEventListener('click', e => {
   const o = e.target.closest('[data-open]'); if (o) gameForm(o.dataset.open);
 });
 $('grid').addEventListener('keydown', e => { const o = e.target.closest('[data-open]'); if (o && e.target === o && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); gameForm(o.dataset.open); } });
-['q', 'pf', 'sort'].forEach(i => $(i).addEventListener('input', () => { shown = PAGE; render(); }));
+['q', 'pf', 'sf', 'sort'].forEach(i => $(i).addEventListener('input', () => { shown = PAGE; render(); }));
 $('ySel').addEventListener('input', render);
 
 Store.on(() => { render(); if (Store.local.dirty) scheduleSync(); });

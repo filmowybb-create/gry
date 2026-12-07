@@ -55,6 +55,16 @@ Import możesz powtarzać kiedy chcesz – nie robi duplikatów, a nowe zakupy p
 
 > Jeśli Worker zwraca błąd o braku listy gier, sprawdź `STEAM_ID`, a w ustawieniach prywatności Steam ustaw **Szczegóły gier** na „Publiczne”.
 
+## Import z GG.deals (wszystkie sklepy)
+
+GG.deals zbiera Twoje gry ze Steama, GOG, Epic, Amazon Prime Gaming, Microsoft Store/Xbox i Nintendo eShop. Aplikacja przenosi z niego tytuły, sklepy, platformy, Twoje tagi statusów (Beaten → Completed, Maxed out → Maxed, Shelved, Retired, Played, Abandoned/Dropped → Abandoned, Backlog) i oceny. DLC są pomijane.
+
+1. W aplikacji wejdź w **⚙ Ustawienia → GG.deals** i przeciągnij przycisk **„Półka gier – eksport”** na pasek zakładek przeglądarki (jednorazowo).
+2. Otwórz swoją kolekcję na gg.deals (np. link „Udostępnij”) i kliknij tę zakładkę. Po kilku sekundach pojawi się okienko – kliknij **Kopiuj**.
+3. W aplikacji: **Import → GG.deals**, wklej i kliknij **Dalej**. Wybierz sklepy i zaimportuj.
+
+Import możesz powtarzać – gry już będące na półce nie dublują się, tylko dostają aktualne sklepy i statusy z GG.deals.
+
 ## Krok 3. Zainstaluj na urządzeniach
 
 - **Windows:** otwórz adres w Edge lub Chrome i kliknij ikonę instalacji na pasku adresu.

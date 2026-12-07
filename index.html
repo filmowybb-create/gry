@@ -19,7 +19,7 @@
       <a class="brand" href="./"><img src="icons/icon.svg" alt="" width="30" height="30"><span>Półka gier</span></a>
       <span class="grow"></span>
       <button class="sync" id="syncBtn" title="Synchronizuj teraz"></button>
-      <button id="steamBtn" title="Importuj bibliotekę Steam">Steam</button>
+      <button id="steamBtn" title="Importuj gry">Import</button>
       <button id="setBtn" aria-label="Ustawienia" title="Ustawienia">⚙</button>
       <button class="pri" id="addBtn">+ Dodaj grę</button>
     </div>
@@ -42,6 +42,7 @@
       <div class="ctl">
         <input id="q" type="search" placeholder="Szukaj tytułu lub notatki" aria-label="Szukaj" autocomplete="off">
         <select id="pf" aria-label="Platforma"></select>
+        <select id="sf" aria-label="Sklep"></select>
         <select id="sort" aria-label="Sortowanie">
           <option value="upd">Ostatnio zmieniane</option><option value="title">Tytuł A–Z</option>
           <option value="pri">Priorytet najpierw</option><option value="hours">Najwięcej godzin</option>
