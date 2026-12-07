@@ -63,7 +63,7 @@ function saveGame(id, n, old, msg) {
     const last = log[log.length - 1], from = old ? old.status : '';
     if (last && last.d === today() && last.from && last.from === n.status) log.pop();       // kliknięcie i powrót tego samego dnia – bez śladu
     else if (last && last.d === today() && last.from !== undefined) last.s = n.status;       // kilka zmian jednego dnia – zostaje ostatnia
-    else log.push({ d: today(), s: n.status, from });
+    else log.push({ d: (n.status === 'playing' && n.started) || (ENDED.includes(n.status) && n.finished) || today(), s: n.status, from });
     n.log = log.slice(-40);
     if (!n.log.length) delete n.log;
   }
@@ -234,7 +234,12 @@ function events() {
   for (const [id, g] of Store.list()) {
     add(g.started, id, g, 'start', 'started');
     if (g.finished && ENDED.includes(g.status)) add(g.finished, id, g, g.status, 'finished');
-    (g.log || []).forEach((e, i) => add(e.d, id, g, e.s === 'playing' ? 'start' : e.s, 'log:' + i));
+    // Daty rozpoczęcia i zakończenia są nadrzędne: ostatni wpis „gram” i ostatnie zakończenie z bieżącym statusem
+    // opisują to samo zdarzenie, więc nie pokazujemy ich drugi raz z inną datą.
+    const log = g.log || [];
+    const lastStart = g.started ? log.map(e => e.s).lastIndexOf('playing') : -1;
+    const lastEnd = g.finished && ENDED.includes(g.status) ? log.map(e => e.s).lastIndexOf(g.status) : -1;
+    log.forEach((e, i) => { if (i !== lastStart && i !== lastEnd) add(e.d, id, g, e.s === 'playing' ? 'start' : e.s, 'log:' + i); });
   }
   return out.sort((a, b) => b.d.localeCompare(a.d) || a.g.title.localeCompare(b.g.title, 'pl'));
 }
