@@ -35,6 +35,7 @@ const Store = (() => {
 
   function put(id, g) { state.games[id] = { ...g, updated: Date.now() }; changed(); return id; }
   function putMany(entries) { const t = Date.now(); for (const [id, g] of entries) state.games[id] = { ...g, updated: t }; changed(); }
+  function removeMany(ids) { const t = Date.now(); for (const id of ids) if (state.games[id]) state.games[id] = { deleted: true, updated: t }; changed(); }
   function remove(id) { if (!state.games[id]) return; state.games[id] = { deleted: true, updated: Date.now() }; changed(); }
   function setSettings(o) { state.settings = { ...state.settings, ...o }; saveLocal(); emit(); }
   function setSteam(o) { state.steam = { ...state.steam, ...o, updated: Date.now() }; changed(); }
@@ -70,7 +71,7 @@ const Store = (() => {
   load();
   return {
     get state() { return state; }, get settings() { return state.settings; }, get local() { return state.local; }, get steam() { return state.steam; },
-    newId, put, putMany, remove, get, list, setSettings, setSteam, saveLocal, exportData, merge, differsFrom,
+    newId, put, putMany, remove, removeMany, get, list, setSettings, setSteam, saveLocal, exportData, merge, differsFrom,
     on: f => listeners.add(f),
   };
 })();

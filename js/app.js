@@ -32,35 +32,63 @@ const storesOf = g => g.stores && g.stores.length ? g.stores : g.steamAppId && g
 const plural = n => n === 1 ? 'grę' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'gry' : 'gier';
 const norm = t => String(t || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[™®©]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 
-let filter = 'all', shown = PAGE, lastDel = null, tTimer;
+const stLabel = (s, text) => `<span class="st" style="--sc:var(--s-${esc(s)})">${esc(text || ST[s] || s)}</span>`;
+const initials = t => String(t || '?').replace(/[^\p{L}\p{N} ]/gu, '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+const thumb = g => `<span class="ph">${esc(initials(g.title))}</span>${cover(g)}`;
+const PF_SHORT = { 'PC': 'PC', 'Xbox Series X': 'Xbox', 'Nintendo Switch 2': 'Switch 2', 'GeForce Now': 'GFN', 'Inna': 'Inna' };
+
+let filter = 'all', shown = PAGE, lastDel = null, tTimer, undoFn = null;
+let curView = 'polka', selecting = false, curList = [], jFilter = 'all';
+const selected = new Set();
+let viewMode = 'grid';
+try { viewMode = localStorage.getItem('gry-view') || 'grid'; } catch (_) { }
 
 /* ---------- komunikaty ---------- */
 function toast(m, undo) {
-  $('tMsg').textContent = m; $('tUndo').style.display = undo ? '' : 'none';
+  $('tMsg').textContent = m;
+  undoFn = typeof undo === 'function' ? undo : undo ? () => { if (lastDel) { Store.put(lastDel[0], lastDel[1]); lastDel = null; } } : null;
+  $('tUndo').style.display = undoFn ? '' : 'none';
   $('toast').classList.add('on'); clearTimeout(tTimer);
-  tTimer = setTimeout(() => $('toast').classList.remove('on'), 6000);
+  tTimer = setTimeout(() => $('toast').classList.remove('on'), 7000);
 }
-$('tUndo').onclick = () => { if (lastDel) { Store.put(lastDel[0], lastDel[1]); lastDel = null; } $('toast').classList.remove('on'); };
+$('tUndo').onclick = () => { if (undoFn) undoFn(); undoFn = null; $('toast').classList.remove('on'); };
 
-/* ---------- widok ---------- */
+/* Zapis jednej gry; zmiana statusu trafia do dziennika. */
+function saveGame(id, n, old) {
+  if ((old && old.status !== n.status) || (!old && n.status !== 'backlog')) n.log = [...((old && old.log) || []), { d: today(), s: n.status }].slice(-40);
+  Store.put(id, n);
+}
+
+/* ---------- nawigacja ---------- */
+const VIEWS = ['polka', 'dziennik', 'statystyki'];
+function route() {
+  const v = (location.hash || '#polka').slice(1);
+  curView = VIEWS.includes(v) ? v : 'polka';
+  for (const k of VIEWS) $('v-' + k).hidden = k !== curView;
+  document.querySelectorAll('#nav a').forEach(a => a.setAttribute('aria-current', a.dataset.v === curView ? 'page' : 'false'));
+  if (curView !== 'polka' && selecting) setSelecting(false);
+  render();
+}
+window.addEventListener('hashchange', () => { route(); window.scrollTo(0, 0); });
 function render() {
-  const all = Store.list(); const y = new Date().getFullYear();
-  const done = all.filter(([, g]) => FINISHED.includes(g.status));
-  const dur = done.map(([, g]) => g.started && g.finished ? days(g.started, g.finished) : null).filter(v => v != null);
-  const avg = dur.length ? Math.round(dur.reduce((a, b) => a + b, 0) / dur.length) : '–';
-  const st = [[all.length, 'gier na półce'], [all.filter(([, g]) => g.status === 'backlog').length, 'czeka w backlogu'], [done.filter(([, g]) => (g.finished || '').startsWith(y)).length, 'ukończone w ' + y], [avg, 'śr. dni do ukończenia']];
-  $('stats').innerHTML = st.map(([v, l]) => `<div class="stat"><b>${esc(v)}</b><span>${l}</span></div>`).join('');
+  if (curView === 'dziennik') renderJournal();
+  else if (curView === 'statystyki') renderStats();
+  else renderShelf();
+}
 
+/* ---------- półka ---------- */
+function renderShelf() {
+  const all = Store.list();
   const now = all.filter(([, g]) => g.status === 'playing').sort((a, b) => (a[1].started || '').localeCompare(b[1].started || ''));
-  $('now').innerHTML = now.length ? now.map(([id, g]) => `<div class="big" style="--c:${col(g.platform)}">${cover(g)}<div class="in">
-      <span class="mut" style="font-size:14px">${esc(g.platform)}${g.hours ? ' · ' + esc(g.hours) + ' h' : ''}</span><h3>${esc(g.title)}</h3>
-      <span class="mut" style="font-size:14px">${g.started ? 'od ' + fmt(g.started) : 'bez daty startu'}</span>
-      <div class="days">${g.started ? days(g.started) + ' <span style="font-size:16px;font-weight:500">dni</span>' : ''}</div>
-      <div class="acts"><button class="pri" data-a="fin" data-id="${esc(id)}">Completed</button><button data-a="shelve" data-id="${esc(id)}">Shelved</button><button data-a="drop" data-id="${esc(id)}">Abandoned</button><button data-a="edit" data-id="${esc(id)}">Edytuj</button></div></div></div>`).join('')
-    : `<div class="empty">Nic teraz nie grasz. Wybierz coś z backlogu i kliknij „Zacznij”.</div>`;
+  $('nowBand').hidden = !now.length;
+  $('now').innerHTML = now.map(([id, g]) => `<div class="big">
+      <div class="th" data-open="${esc(id)}">${thumb(g)}</div>
+      <div class="in"><b data-open="${esc(id)}">${esc(g.title)}</b>
+      <small>${esc(PF_SHORT[g.platform] || g.platform)}${g.started ? ' · ' + days(g.started) + ' dni' : ''}${g.hours ? ' · ' + esc(g.hours) + ' h' : ''}${(g.hltb || {}).main ? ' / HLTB ' + esc(g.hltb.main) + ' h' : ''}</small>
+      <div class="acts"><button class="pri" data-a="fin" data-id="${esc(id)}">Completed</button><button data-a="shelve" data-id="${esc(id)}">Shelved</button><button data-a="drop" data-id="${esc(id)}">Abandoned</button></div></div></div>`).join('');
 
   const counts = { all: all.length }; for (const k in ST) counts[k] = all.filter(([, g]) => g.status === k).length;
-  $('tabs').innerHTML = [['all', 'Wszystkie'], ...Object.entries(ST)].map(([k, l]) => `<button aria-pressed="${filter === k}" data-f="${k}">${l} <span class="mut">${counts[k]}</span></button>`).join('');
+  $('tabs').innerHTML = [['all', 'Wszystkie'], ...Object.entries(ST)].map(([k, l]) => `<button aria-pressed="${filter === k}" data-f="${k}">${l}<span class="n">${counts[k]}</span></button>`).join('');
 
   const q = norm($('q').value), pf = $('pf').value, sf = $('sf').value, so = $('sort').value;
   const stores = [...new Set(all.flatMap(([, g]) => storesOf(g)))].sort();
@@ -75,24 +103,163 @@ function render() {
     last: (a, b) => (b.lastPlayed || '').localeCompare(a.lastPlayed || ''),
   }[so];
   list.sort((a, b) => by(a[1], b[1]));
-  $('grid').innerHTML = list.length ? list.slice(0, shown).map(([id, g]) => {
-    const d = ENDED.includes(g.status) && g.started && g.finished ? days(g.started, g.finished) : null;
-    const act = g.status === 'playing' ? `<button data-a="fin" data-id="${esc(id)}">Completed</button><button data-a="shelve" data-id="${esc(id)}">Shelved</button>` : !FINISHED.includes(g.status) ? `<button data-a="start" data-id="${esc(id)}">Zacznij</button>` : '';
-    return `<div class="box" tabindex="0" data-open="${esc(id)}" style="--c:${col(g.platform)}">${cover(g)}<div class="in">
-      <h4>${g.priority ? '<span class="star" title="Priorytet">★</span> ' : ''}${esc(g.title)}</h4>
-      <div class="meta"><span>${esc(g.platform)}</span><span>${esc(storesOf(g).join(', ') || g.format || '')}${g.familyOwner ? ' · ' + esc(g.familyOwner) : ''}</span>${g.rating ? `<span>ocena ${esc(g.rating)}/10</span>` : ''}${g.hours ? `<span>${esc(g.hours)} h</span>` : ''}</div>
-      <div class="meta"><span class="chip">${ST[g.status] || ''}</span>${g.started ? `<span>start ${fmt(g.started)}</span>` : ''}${g.finished ? `<span>koniec ${fmt(g.finished)}</span>` : ''}${d != null ? `<span>${d} dni</span>` : ''}</div>
-      ${infoLine(g)}
-      ${act ? `<div class="acts">${act}</div>` : ''}</div></div>`;
-  }).join('') : `<div class="empty">${all.length ? 'Brak gier dla tych filtrów.' : 'Półka jest pusta. Dodaj grę przyciskiem „+ Dodaj grę”, zaimportuj bibliotekę Steam albo wczytaj kopię zapasową w ustawieniach.'}</div>`;
+  curList = list.map(([id]) => id);
+  $('count').textContent = list.length === all.length ? `${all.length} ${plural(all.length).replace('grę', 'gra')} na półce` : `${list.length} z ${all.length}`;
+  $('vGrid').setAttribute('aria-pressed', viewMode === 'grid'); $('vList').setAttribute('aria-pressed', viewMode === 'list');
+  $('grid').className = (viewMode === 'list' ? 'list' : 'grid') + (selecting ? ' selecting' : '');
+  const page = list.slice(0, shown);
+  $('grid').innerHTML = !list.length ? `<div class="empty">${all.length ? 'Brak gier dla tych filtrów.' : 'Półka jest pusta. Dodaj grę przyciskiem „+ Dodaj grę” albo kliknij „Import”.'}</div>`
+    : viewMode === 'list' ? page.map(([id, g]) => {
+      const sc = g.scores || {}, h = g.hltb || {};
+      return `<div class="row${selected.has(id) ? ' sel' : ''}" tabindex="0" data-open="${esc(id)}" style="--c:${col(g.platform)}">
+        ${selecting ? '<span class="tick"></span>' : ''}<div class="cv">${thumb(g)}</div>
+        <b>${g.priority ? '<span class="star">★</span> ' : ''}${esc(g.title)}</b>${stLabel(g.status)}
+        <span class="m hide-s">${esc(PF_SHORT[g.platform] || g.platform)}${storesOf(g).length ? ' · ' + esc(storesOf(g).join(', ')) : ''}</span>
+        <span class="m num hide-s" title="Czas gry">${g.hours ? esc(g.hours) + ' h' : ''}</span>
+        <span class="m num hide-s" title="HowLongToBeat">${h.main ? 'HLTB ' + esc(h.main) : ''}</span>
+        <span class="m num hide-s" title="Metascore / OpenCritic">${sc.meta ? 'MC ' + esc(sc.meta) : sc.oc ? 'OC ' + esc(sc.oc) : ''}</span></div>`;
+    }).join('')
+    : page.map(([id, g]) => {
+      const sc = g.scores || {};
+      return `<div class="box${selected.has(id) ? ' sel' : ''}" tabindex="0" data-open="${esc(id)}" style="--c:${col(g.platform)}">
+        <div class="cv">${thumb(g)}<span class="tick"></span></div>
+        <h4>${g.priority ? '<span class="star">★</span> ' : ''}${esc(g.title)}</h4>
+        <div class="sub">${stLabel(g.status)}<span>${esc(PF_SHORT[g.platform] || g.platform)}</span>${g.hours ? `<span>${esc(g.hours)} h</span>` : ''}${sc.meta ? `<span>MC ${esc(sc.meta)}</span>` : ''}</div></div>`;
+    }).join('');
   $('more').innerHTML = list.length > shown ? `<button id="moreBtn">Pokaż więcej (${list.length - shown})</button>` : '';
+  updateSelBar();
+}
 
-  const years = [...new Set(done.map(([, g]) => (g.finished || '').slice(0, 4)).filter(Boolean).concat(String(y)))].sort().reverse();
-  const cur = years.includes($('ySel').value) ? $('ySel').value : String(y);
-  $('ySel').innerHTML = years.map(v => `<option ${v === cur ? 'selected' : ''}>${esc(v)}</option>`).join('');
-  const m = Array(12).fill(0); done.forEach(([, g]) => { if ((g.finished || '').startsWith(cur)) m[+g.finished.slice(5, 7) - 1]++; });
-  const mx = Math.max(1, ...m); $('yTitle').textContent = 'Ukończone w ' + cur + ': ' + m.reduce((a, b) => a + b, 0);
+/* ---------- zaznaczanie i masowa zmiana ---------- */
+function setSelecting(on) {
+  selecting = on; if (!on) selected.clear();
+  $('selBtn').setAttribute('aria-pressed', on); $('selBtn').textContent = on ? 'Zaznaczanie…' : 'Zaznacz';
+  $('selbar').hidden = !on;
+  render();
+}
+function updateSelBar() {
+  $('selN').textContent = selected.size + ' zaznaczonych';
+  $('selDel').textContent = 'Usuń'; $('selDel').dataset.armed = '';
+  $('selSt').disabled = $('selDel').disabled = !selected.size;
+}
+function toggleSel(id, el) {
+  if (selected.has(id)) selected.delete(id); else selected.add(id);
+  if (el) el.classList.toggle('sel', selected.has(id));
+  updateSelBar();
+}
+$('selSt').innerHTML = '<option value="">Zmień status na…</option>' + Object.entries(ST).map(([k, l]) => `<option value="${k}">${l} – ${ST_HINT[k]}</option>`).join('');
+$('selSt').onchange = e => {
+  const s = e.target.value; e.target.value = '';
+  if (!s || !selected.size) return;
+  const ids = [...selected], prev = ids.map(id => [id, Store.get(id)]);
+  Store.putMany(ids.map(id => { const g = { ...Store.get(id), status: s }; if (s === 'playing' && !g.started) g.started = today(); return [id, g]; }));
+  selected.clear(); render();
+  toast(`Zmieniono status ${ids.length} ${plural(ids.length)} na ${ST[s]}`, () => Store.putMany(prev));
+};
+$('selDel').onclick = () => {
+  if (!selected.size) return;
+  const b = $('selDel');
+  if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = `Na pewno usunąć ${selected.size}?`; return; }
+  const ids = [...selected], prev = ids.map(id => [id, Store.get(id)]);
+  Store.removeMany(ids); selected.clear(); render();
+  toast(`Usunięto ${ids.length} ${plural(ids.length)}`, () => Store.putMany(prev));
+};
+$('selAll').onclick = () => { curList.forEach(id => selected.add(id)); render(); };
+$('selNone').onclick = () => { selected.clear(); render(); };
+$('selDone').onclick = () => setSelecting(false);
+$('selBtn').onclick = () => setSelecting(!selecting);
+
+/* ---------- dziennik ---------- */
+const EV = {
+  start: ['Rozpoczęto', 'playing'], completed: ['Ukończono', 'completed'], maxed: ['Wymaksowano', 'maxed'], played: ['Zagrano', 'played'],
+  retired: ['Zakończono', 'retired'], abandoned: ['Porzucono', 'abandoned'], shelved: ['Odłożono', 'shelved'], backlog: ['Do backlogu', 'backlog'],
+};
+function events() {
+  const out = [], seen = new Set();
+  const add = (d, id, g, k) => { if (!d || !EV[k]) return; const key = id + d + k; if (seen.has(key)) return; seen.add(key); out.push({ d, id, g, k }); };
+  for (const [id, g] of Store.list()) {
+    add(g.started, id, g, 'start');
+    if (g.finished && ENDED.includes(g.status)) add(g.finished, id, g, g.status);
+    for (const e of g.log || []) add(e.d, id, g, e.s === 'playing' ? 'start' : e.s);
+  }
+  return out.sort((a, b) => b.d.localeCompare(a.d) || a.g.title.localeCompare(b.g.title, 'pl'));
+}
+function yearOptions(sel, years, withAll) {
+  const cur = sel.value || String(new Date().getFullYear());
+  const opts = (withAll ? ['all'] : []).concat(years);
+  sel.innerHTML = opts.map(v => `<option value="${v}" ${v === cur ? 'selected' : ''}>${v === 'all' ? 'Wszystkie lata' : v}</option>`).join('');
+  if (!opts.includes(sel.value)) sel.value = opts.includes(cur) ? cur : opts[0];
+  return sel.value;
+}
+function renderJournal() {
+  const all = events();
+  const years = [...new Set(all.map(e => e.d.slice(0, 4)).concat(String(new Date().getFullYear())))].sort().reverse();
+  const yr = yearOptions($('jYear'), years, true);
+  const inYear = all.filter(e => yr === 'all' || e.d.startsWith(yr));
+  const groups = { all: () => true, start: e => e.k === 'start', done: e => FINISHED.includes(e.k), other: e => e.k !== 'start' && !FINISHED.includes(e.k) };
+  const cnt = k => inYear.filter(groups[k]).length;
+  $('jTabs').innerHTML = [['all', 'Wszystko'], ['start', 'Rozpoczęte'], ['done', 'Ukończone'], ['other', 'Inne']].map(([k, l]) => `<button aria-pressed="${jFilter === k}" data-j="${k}">${l}<span class="n">${cnt(k)}</span></button>`).join('');
+  const n = k => inYear.filter(e => e.k === k).length;
+  $('jSum').innerHTML = `<span><b>${n('start')}</b>rozpoczętych</span><span><b>${n('completed') + n('maxed')}</b>ukończonych</span><span><b>${n('abandoned')}</b>porzuconych</span><span><b>${n('shelved')}</b>odłożonych</span>`;
+  const list = inYear.filter(groups[jFilter]);
+  if (!list.length) { $('journal').innerHTML = `<div class="empty">${all.length ? 'Brak wpisów w tym okresie.' : 'Dziennik jest pusty. Wpisy pojawią się, gdy zaczniesz lub skończysz grę („Zacznij”, „Completed” albo zmiana statusu w edycji gry), albo gdy gry mają wpisane daty rozpoczęcia i zakończenia.'}</div>`; return; }
+  const MONTHS = ['Styczeń', 'Luty', 'Marzec', 'Kwiecień', 'Maj', 'Czerwiec', 'Lipiec', 'Sierpień', 'Wrzesień', 'Październik', 'Listopad', 'Grudzień'];
+  let html = '', curM = '';
+  for (const e of list) {
+    const m = e.d.slice(0, 7);
+    if (m !== curM) { html += (curM ? '</div>' : '') + `<div class="month"><h3>${MONTHS[+m.slice(5) - 1]} ${m.slice(0, 4)}</h3>`; curM = m; }
+    const g = e.g, dur = e.k !== 'start' && g.started && g.started <= e.d ? days(g.started, e.d) : null;
+    const [label, sc] = EV[e.k];
+    html += `<div class="ev" data-open="${esc(e.id)}"><span class="day">${+e.d.slice(8)}</span><div class="cv">${thumb(g)}</div>
+      <div><b>${esc(g.title)}</b><small>${esc(PF_SHORT[g.platform] || g.platform)}${dur != null ? ' · po ' + dur + ' dniach' : ''}${g.hours && e.k !== 'start' ? ' · ' + esc(g.hours) + ' h' : ''}</small></div>
+      <span class="what">${stLabel(sc, label)}</span></div>`;
+  }
+  $('journal').innerHTML = html + '</div>';
+}
+
+/* ---------- statystyki ---------- */
+function hbars(rows, unit) {
+  const mx = Math.max(1, ...rows.map(r => r[1]));
+  return rows.map(([t, v, c, id]) => `<div class="hb"${id ? ` data-open="${esc(id)}" style="cursor:pointer"` : ''}><span class="t">${esc(t)}</span><span class="tr"><i style="width:${v / mx * 100}%;${c ? '--c:' + c : ''}"></i></span><span class="v">${esc(unit ? unit(v) : v)}</span></div>`).join('');
+}
+function renderStats() {
+  const all = Store.list();
+  const years = [...new Set(all.flatMap(([, g]) => [g.finished, g.started]).filter(Boolean).map(d => d.slice(0, 4)).concat(String(new Date().getFullYear())))].sort().reverse();
+  const yr = yearOptions($('sYear'), years, false);
+  const done = all.filter(([, g]) => FINISHED.includes(g.status) && (g.finished || '').startsWith(yr));
+  const started = all.filter(([, g]) => (g.started || '').startsWith(yr));
+  const hours = Math.round(all.reduce((a, [, g]) => a + (Number(g.hours) || 0), 0));
+  const dur = done.map(([, g]) => g.started ? days(g.started, g.finished) : null).filter(v => v != null);
+  const k = [[all.length, 'gier na półce'], [all.filter(([, g]) => g.status === 'backlog').length, 'w backlogu'], [started.length, 'rozpoczętych w ' + yr], [done.length, 'ukończonych w ' + yr],
+    [dur.length ? Math.round(dur.reduce((a, b) => a + b, 0) / dur.length) + ' dni' : '–', 'śr. czas ukończenia w ' + yr]];
+  $('kpis').innerHTML = k.map(([v, l]) => `<div class="kpi"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('');
+
+  const m = Array(12).fill(0); done.forEach(([, g]) => m[+g.finished.slice(5, 7) - 1]++);
+  const mx = Math.max(1, ...m);
+  $('mTitle').textContent = `Ukończone w ${yr}: ${done.length}`;
   $('year').innerHTML = m.map((v, i) => `<div class="col"><b>${v || ''}</b><div class="bar-y" style="height:${v / mx * 100}%"></div><span>${MON[i]}</span></div>`).join('');
+
+  const sc = Object.keys(ST).map(s => [s, all.filter(([, g]) => g.status === s).length]).filter(x => x[1]);
+  const tot = Math.max(1, all.length);
+  $('stStack').innerHTML = `<div class="stack">${sc.map(([s, n]) => `<i style="width:${n / tot * 100}%;background:var(--s-${s})" title="${ST[s]}: ${n}"></i>`).join('')}</div>
+    <div class="legend">${sc.map(([s, n]) => stLabel(s, ST[s] + ' ' + n)).join('')}</div>`;
+
+  const byPf = {}; all.forEach(([, g]) => byPf[g.platform] = (byPf[g.platform] || 0) + 1);
+  $('stPf').innerHTML = hbars(Object.entries(byPf).sort((a, b) => b[1] - a[1]).map(([p, n]) => [p, n, col(p)]));
+  const bySt = {}; all.forEach(([, g]) => (storesOf(g).length ? storesOf(g) : ['bez sklepu']).forEach(s => bySt[s] = (bySt[s] || 0) + 1));
+  $('stStore').innerHTML = hbars(Object.entries(bySt).sort((a, b) => b[1] - a[1]).map(([s, n]) => [s, n]));
+
+  const top = all.filter(([, g]) => g.hours).sort((a, b) => b[1].hours - a[1].hours).slice(0, 10);
+  $('stTop').innerHTML = top.length ? hbars(top.map(([id, g]) => [g.title, g.hours, col(g.platform), id]), v => v + ' h') + `<p class="mut" style="font-size:13px;margin:10px 0 0">Łącznie na półce: ${hours} h</p>` : '<p class="mut">Brak danych o czasie gry – zaimportuj Steam, GG.deals albo Exophase.</p>';
+
+  const bl = all.filter(([, g]) => g.status === 'backlog'), withH = bl.filter(([, g]) => (g.hltb || {}).main);
+  const sum = Math.round(withH.reduce((a, [, g]) => a + g.hltb.main, 0));
+  const shortest = withH.slice().sort((a, b) => a[1].hltb.main - b[1].hltb.main).slice(0, 6);
+  $('stBacklog').innerHTML = withH.length ? `<div class="big-num">${sum} h</div>
+    <p class="mut" style="font-size:13px;margin:4px 0 0">główny wątek ${withH.length} z ${bl.length} gier w backlogu (tyle ma dane HLTB) – to ok. ${Math.round(sum / 2)} wieczorów po 2 godziny</p>
+    <p style="font-size:13px;margin:12px 0 0;font-weight:600">Najkrótsze w backlogu</p>
+    <ul class="short">${shortest.map(([id, g]) => `<li data-open="${esc(id)}"><span>${esc(g.title)}</span><span>${esc(g.hltb.main)} h</span></li>`).join('')}</ul>`
+    : '<p class="mut">Brak danych HowLongToBeat – uruchom pełny eksport z GG.deals.</p>';
 }
 
 /* ---------- okna ---------- */
@@ -147,7 +314,7 @@ function gameForm(id) {
     if (n.status === 'playing' && !n.started) n.started = today();
     if (ENDED.includes(n.status) && !n.finished) n.finished = today();
     if (!ENDED.includes(n.status) && n.status !== 'playing' && n.finished && old && old.status !== n.status) n.finished = '';
-    Store.put(id || Store.newId(), n); closeDlg();
+    saveGame(id || Store.newId(), n, old); closeDlg();
   };
 }
 
@@ -505,24 +672,31 @@ $('steamBtn').onclick = () => {
 document.body.addEventListener('click', e => {
   const b = e.target.closest('[data-a]');
   if (b) {
-    e.stopPropagation(); const id = b.dataset.id, g = { ...Store.get(id) };
-    if (b.dataset.a === 'start') { g.status = 'playing'; g.started = today(); g.finished = ''; Store.put(id, g); }
-    else if (b.dataset.a === 'fin') { g.status = 'completed'; g.finished = today(); if (!g.started) g.started = today(); Store.put(id, g); toast('Gratulacje! „' + g.title + '” ukończona'); }
-    else if (b.dataset.a === 'shelve') { g.status = 'shelved'; Store.put(id, g); }
-    else if (b.dataset.a === 'drop') { g.status = 'abandoned'; g.finished = today(); Store.put(id, g); }
+    e.stopPropagation(); const id = b.dataset.id, old = Store.get(id), g = { ...old };
+    if (b.dataset.a === 'start') { g.status = 'playing'; g.started = today(); g.finished = ''; saveGame(id, g, old); }
+    else if (b.dataset.a === 'fin') { g.status = 'completed'; g.finished = today(); if (!g.started) g.started = today(); saveGame(id, g, old); toast('Gratulacje! „' + g.title + '” ukończona'); }
+    else if (b.dataset.a === 'shelve') { g.status = 'shelved'; saveGame(id, g, old); }
+    else if (b.dataset.a === 'drop') { g.status = 'abandoned'; g.finished = today(); saveGame(id, g, old); }
     else gameForm(id);
     return;
   }
   const f = e.target.closest('[data-f]'); if (f) { filter = f.dataset.f; shown = PAGE; render(); return; }
+  const j = e.target.closest('[data-j]'); if (j) { jFilter = j.dataset.j; render(); return; }
   if (e.target.id === 'moreBtn') { shown += PAGE; render(); return; }
-  const o = e.target.closest('[data-open]'); if (o) gameForm(o.dataset.open);
+  const o = e.target.closest('[data-open]');
+  if (o) { if (selecting && o.closest('#grid')) toggleSel(o.dataset.open, o); else gameForm(o.dataset.open); }
 });
-$('grid').addEventListener('keydown', e => { const o = e.target.closest('[data-open]'); if (o && e.target === o && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); gameForm(o.dataset.open); } });
+document.body.addEventListener('keydown', e => {
+  const o = e.target.closest && e.target.closest('[data-open]');
+  if (o && e.target === o && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); o.click(); }
+});
 ['q', 'pf', 'sf', 'sort'].forEach(i => $(i).addEventListener('input', () => { shown = PAGE; render(); }));
-$('ySel').addEventListener('input', render);
+['jYear', 'sYear'].forEach(i => $(i).addEventListener('input', render));
+const setView = v => { viewMode = v; try { localStorage.setItem('gry-view', v); } catch (_) { } render(); };
+$('vGrid').onclick = () => setView('grid'); $('vList').onclick = () => setView('list');
 
 Store.on(() => { render(); if (Store.local.dirty) scheduleSync(); });
-render(); setSync();
+route(); setSync();
 G.preload();
 if (Store.settings.googleOn) doSync(false);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
