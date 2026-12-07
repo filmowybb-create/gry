@@ -3,7 +3,7 @@
    Kolor platformy jako cienki grzbiet pudełka, kolor statusu jako mała kropka. */
 :root{color-scheme:light dark;--bg:#f5f3ef;--panel:#fff;--soft:#ece8e1;--ink:#1b1920;--mut:#6f6a75;--line:#e2ddd5;--acc:#e3412b;--acc2:#fbe3de;
   --pc:#5b6472;--xbox:#1f8f2a;--switch:#e4002b;--gfn:#76b900;--inna:#8a6fd1;
-  --s-backlog:#9a948c;--s-playing:#2f6fde;--s-completed:#2e9d5b;--s-maxed:#c8961c;--s-played:#1f9aa8;--s-shelved:#d9822b;--s-retired:#8a6fd1;--s-abandoned:#b9443a;
+  --s-backlog:#9a948c;--s-notplayed:#c9c3ba;--s-playing:#2f6fde;--s-completed:#2e9d5b;--s-maxed:#c8961c;--s-played:#1f9aa8;--s-shelved:#d9822b;--s-retired:#8a6fd1;--s-abandoned:#b9443a;
   --r:14px}
 @media (prefers-color-scheme:dark){:root{--bg:#141317;--panel:#1c1a20;--soft:#25222a;--ink:#efece6;--mut:#a29da8;--line:#2d2a32;--acc2:#3a1d19}}
 *{box-sizing:border-box;min-width:0}

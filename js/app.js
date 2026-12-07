@@ -1,8 +1,8 @@
 /* Półka gier – interfejs */
 'use strict';
 {
-const ST = { backlog: 'Backlog', playing: 'Playing', completed: 'Completed', maxed: 'Maxed', played: 'Played', shelved: 'Shelved', retired: 'Retired', abandoned: 'Abandoned' };
-const ST_HINT = { backlog: 'czeka na zagranie', playing: 'gram teraz', completed: 'ukończony główny wątek', maxed: '100%, wszystko zrobione', played: 'zagrane, bez celu ukończenia', shelved: 'odłożona, wrócę do niej', retired: 'gra bez końca, z którą skończyłem', abandoned: 'porzucona, nie wrócę' };
+const ST = { backlog: 'Backlog', notplayed: 'Not played', playing: 'Playing', completed: 'Completed', maxed: 'Maxed', played: 'Played', shelved: 'Shelved', retired: 'Retired', abandoned: 'Abandoned' };
+const ST_HINT = { backlog: 'czeka na zagranie', notplayed: 'mam, ale nie planuję grać', playing: 'gram teraz', completed: 'ukończony główny wątek', maxed: '100%, wszystko zrobione', played: 'zagrane, bez celu ukończenia', shelved: 'odłożona, wrócę do niej', retired: 'gra bez końca, z którą skończyłem', abandoned: 'porzucona, nie wrócę' };
 const FINISHED = ['completed', 'maxed'];            // liczą się jako ukończone
 const ENDED = ['completed', 'maxed', 'played', 'retired', 'abandoned']; // dostają datę zakończenia
 const PF = { 'PC': '--pc', 'Xbox Series X': '--xbox', 'Nintendo Switch 2': '--switch', 'GeForce Now': '--gfn', 'Inna': '--inna' };
@@ -173,7 +173,7 @@ $('selBtn').onclick = () => setSelecting(!selecting);
 /* ---------- dziennik ---------- */
 const EV = {
   start: ['Rozpoczęto', 'playing'], completed: ['Ukończono', 'completed'], maxed: ['Wymaksowano', 'maxed'], played: ['Zagrano', 'played'],
-  retired: ['Zakończono', 'retired'], abandoned: ['Porzucono', 'abandoned'], shelved: ['Odłożono', 'shelved'], backlog: ['Do backlogu', 'backlog'],
+  retired: ['Zakończono', 'retired'], abandoned: ['Porzucono', 'abandoned'], shelved: ['Odłożono', 'shelved'], backlog: ['Do backlogu', 'backlog'], notplayed: ['Odpuszczono', 'notplayed'],
 };
 function events() {
   const out = [], seen = new Set();
@@ -637,6 +637,7 @@ const ggStore = s => GG_STORE[s] || s;
 const ggClean = t => String(t).replace(/\s+(Nintendo Switch(\s*2)?|Xbox(\s+(One|Series(\s+X\|S)?))?((\s*&\s*(Xbox\s+)?(One|Series|PC|Windows))*))\s*$/i, '').trim() || String(t);
 function ggStatus(tags) {
   for (const t of tags.map(x => x.toLowerCase())) {
+    if (/not\s*played|unplayed|never played/.test(t)) return 'notplayed';
     if (t.includes('beaten') || t.includes('completed')) return 'completed';
     if (t.includes('maxed')) return 'maxed';
     if (t.includes('playing')) return 'playing';
