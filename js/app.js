@@ -179,7 +179,7 @@ async function steamImport() {
     if (!r.ok) throw new Error(j.error || 'Błąd ' + r.status);
     games = j.games || [];
   } catch (e) {
-    openDlg(`<h2>Import ze Steam</h2><p>Nie udało się pobrać biblioteki: ${esc(e.message === 'Failed to fetch' ? 'brak połączenia z Workerem (sprawdź adres i ALLOWED_ORIGIN)' : e.message)}</p><div class="dbtn"><span></span><button id="x">Zamknij</button></div>`);
+    openDlg(`<h2>Import ze Steam</h2><p>Nie udało się pobrać biblioteki: ${esc(e instanceof TypeError ? 'Worker nie odpowiada albo odpowiada bez zgody dla tej strony (CORS). Otwórz adres Workera w nowej karcie: powinien pokazać {"error":"Zły token aplikacji"}. Jeśli widzisz „Hello World!” albo stronę błędu Cloudflare, wklej ponownie kod Workera i kliknij Deploy.' : e.message)}</p><div class="dbtn"><span></span><button id="x">Zamknij</button></div>`);
     $('x').onclick = closeDlg; return;
   }
   const all = Store.list();
