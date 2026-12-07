@@ -1,6 +1,6 @@
 /* Półka gier – service worker: działanie offline */
-const CACHE = 'gry-v9';
-const SHELL = ['./', 'index.html', 'css/app.css', 'js/store.js', 'js/google.js', 'js/app.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
+const CACHE = 'gry-v10';
+const SHELL = ['./', 'index.html', 'css/app.css', 'js/store.js', 'js/google.js', 'js/bookmarklet.js', 'js/app.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

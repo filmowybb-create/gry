@@ -99,3 +99,9 @@ code{background:var(--bg);padding:1px 6px;border-radius:6px;overflow-wrap:anywhe
 .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:12px;padding:8px 8px 8px 16px;display:none;align-items:center;gap:12px;z-index:20;max-width:calc(100% - 24px)}
 .toast.on{display:flex}
 .toast button{background:transparent;color:var(--bg);border-color:transparent;text-decoration:underline}
+
+/* informacje o grze w formularzu */
+.info{background:var(--bg);border-radius:12px;padding:12px 14px;font-size:14px}
+.info a{color:var(--acc);margin-left:6px}
+.info dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:8px 0 0}
+.info dt{color:var(--mut)}.info dd{margin:0}

@@ -55,7 +55,7 @@ Import możesz powtarzać kiedy chcesz – nie robi duplikatów, a nowe zakupy p
 
 > Jeśli Worker zwraca błąd o braku listy gier, sprawdź `STEAM_ID`, a w ustawieniach prywatności Steam ustaw **Szczegóły gier** na „Publiczne”.
 
-## Import z GG.deals (wszystkie sklepy)
+## Import z GG.deals i Exophase (zakładka „Półka gier – eksport”)
 
 GG.deals zbiera Twoje gry ze Steama, GOG, Epic, Amazon Prime Gaming, Microsoft Store/Xbox i Nintendo eShop. Aplikacja przenosi z niego tytuły, sklepy, platformy, Twoje tagi statusów (Beaten → Completed, Maxed out → Maxed, Shelved, Retired, Played, Abandoned/Dropped → Abandoned, Backlog) i oceny. DLC są pomijane.
 
@@ -63,7 +63,13 @@ GG.deals zbiera Twoje gry ze Steama, GOG, Epic, Amazon Prime Gaming, Microsoft S
 2. Otwórz swoją kolekcję na gg.deals (np. link „Udostępnij”) i kliknij tę zakładkę. Po kilku sekundach pojawi się okienko – kliknij **Kopiuj**.
 3. W aplikacji: **Import → GG.deals**, wklej i kliknij **Dalej**. Wybierz sklepy i zaimportuj.
 
-Import możesz powtarzać – gry już będące na półce nie dublują się, tylko dostają aktualne sklepy i statusy z GG.deals.
+Na GG.deals zakładka pyta o tryb:
+- **Szybko** – lista, sklepy, statusy i czas gry (Steam, GOG).
+- **Pełny** – dodatkowo Metascore, ocena graczy Metacritic, OpenCritic, opinie Steam i HowLongToBeat. Za pierwszym razem trwa kilka minut; wyniki są zapamiętywane w przeglądarce, więc następne eksporty pobierają tylko nowe gry.
+
+Na **exophase.com** (Twój profil) ta sama zakładka pobiera czas gry ze wszystkich platform – także Switcha i Xboxa – datę ostatniej gry i osiągnięcia. Gry, w które grałeś, a których nie ma na półce (np. z Game Pass), możesz dodać, wybierając platformy.
+
+Import możesz powtarzać – gry już będące na półce nie dublują się, tylko dostają aktualne dane.
 
 ## Krok 3. Zainstaluj na urządzeniach
 

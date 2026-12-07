@@ -20,6 +20,14 @@ const fmt = s => { const d = pd(s); return d ? d.getDate() + ' ' + MON[d.getMont
 const col = p => 'var(' + (PF[p] || '--inna') + ')';
 const cover = g => g.steamAppId ? `<img loading="lazy" alt="" src="https://cdn.cloudflare.steamstatic.com/steam/apps/${encodeURIComponent(g.steamAppId)}/header.jpg" onerror="this.remove()">`
   : g.cover && /^https:\/\/img\.gg\.deals\//.test(g.cover) ? `<img loading="lazy" alt="" src="${esc(g.cover)}" onerror="this.remove()">` : '';
+const infoLine = g => {
+  const sc = g.scores || {}, h = g.hltb || {}, parts = [];
+  if (sc.meta) parts.push(`<span title="Metascore">MC ${esc(sc.meta)}</span>`);
+  if (sc.oc) parts.push(`<span title="OpenCritic">OC ${esc(sc.oc)}</span>`);
+  if (h.main) parts.push(`<span title="HowLongToBeat: główny wątek">HLTB ${esc(h.main)} h</span>`);
+  if (g.lastPlayed) parts.push(`<span>grane ${fmt(g.lastPlayed)}</span>`);
+  return parts.length ? `<div class="meta">${parts.join('')}</div>` : '';
+};
 const storesOf = g => g.stores && g.stores.length ? g.stores : g.steamAppId && g.format !== 'Rodzina Steam' ? ['Steam'] : [];
 const plural = n => n === 1 ? 'grę' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'gry' : 'gier';
 const norm = t => String(t || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[™®©]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
@@ -62,6 +70,9 @@ function render() {
     upd: (a, b) => (b.updated || 0) - (a.updated || 0), title: (a, b) => a.title.localeCompare(b.title, 'pl'),
     pri: (a, b) => (!!b.priority - !!a.priority) || a.title.localeCompare(b.title, 'pl'), hours: (a, b) => (b.hours || 0) - (a.hours || 0),
     start: (a, b) => (b.started || '').localeCompare(a.started || ''), fin: (a, b) => (b.finished || '').localeCompare(a.finished || ''),
+    meta: (a, b) => ((b.scores || {}).meta || (b.scores || {}).oc || 0) - ((a.scores || {}).meta || (a.scores || {}).oc || 0),
+    hltb: (a, b) => ((a.hltb || {}).main || 1e9) - ((b.hltb || {}).main || 1e9),
+    last: (a, b) => (b.lastPlayed || '').localeCompare(a.lastPlayed || ''),
   }[so];
   list.sort((a, b) => by(a[1], b[1]));
   $('grid').innerHTML = list.length ? list.slice(0, shown).map(([id, g]) => {
@@ -71,6 +82,7 @@ function render() {
       <h4>${g.priority ? '<span class="star" title="Priorytet">★</span> ' : ''}${esc(g.title)}</h4>
       <div class="meta"><span>${esc(g.platform)}</span><span>${esc(storesOf(g).join(', ') || g.format || '')}${g.familyOwner ? ' · ' + esc(g.familyOwner) : ''}</span>${g.rating ? `<span>ocena ${esc(g.rating)}/10</span>` : ''}${g.hours ? `<span>${esc(g.hours)} h</span>` : ''}</div>
       <div class="meta"><span class="chip">${ST[g.status] || ''}</span>${g.started ? `<span>start ${fmt(g.started)}</span>` : ''}${g.finished ? `<span>koniec ${fmt(g.finished)}</span>` : ''}${d != null ? `<span>${d} dni</span>` : ''}</div>
+      ${infoLine(g)}
       ${act ? `<div class="acts">${act}</div>` : ''}</div></div>`;
   }).join('') : `<div class="empty">${all.length ? 'Brak gier dla tych filtrów.' : 'Półka jest pusta. Dodaj grę przyciskiem „+ Dodaj grę”, zaimportuj bibliotekę Steam albo wczytaj kopię zapasową w ustawieniach.'}</div>`;
   $('more').innerHTML = list.length > shown ? `<button id="moreBtn">Pokaż więcej (${list.length - shown})</button>` : '';
@@ -84,10 +96,24 @@ function render() {
 }
 
 /* ---------- okna ---------- */
-const openDlg = html => { $('dlg').innerHTML = html; $('ov').classList.add('on'); const f = $('dlg').querySelector('input,select,button'); f && f.focus(); };
+const openDlg = html => { const o = $('dlg'), n = o.cloneNode(false); o.replaceWith(n); n.innerHTML = html; $('ov').classList.add('on'); const f = $('dlg').querySelector('input,select,button'); f && f.focus(); };
 const closeDlg = () => $('ov').classList.remove('on');
 $('ov').addEventListener('click', e => { if (e.target === $('ov')) closeDlg(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDlg(); });
+
+function details(g) {
+  const sc = g.scores || {}, h = g.hltb || {}, rows = [];
+  if (sc.meta || sc.metaUser) rows.push(['Metacritic', [sc.meta && 'krytycy ' + sc.meta, sc.metaUser && 'gracze ' + sc.metaUser].filter(Boolean).join(', ')]);
+  if (sc.oc) rows.push(['OpenCritic', sc.oc]);
+  if (sc.steam) rows.push(['Steam', sc.steam]);
+  if (h.main || h.extra || h.comp) rows.push(['HowLongToBeat', [h.main && 'główny ' + h.main + ' h', h.extra && '+dodatki ' + h.extra + ' h', h.comp && '100% ' + h.comp + ' h'].filter(Boolean).join(', ')]);
+  if (g.lastPlayed) rows.push(['Ostatnio grane', fmt(g.lastPlayed)]);
+  if (g.achievements) rows.push(['Osiągnięcia', g.achievements[0] + ' / ' + g.achievements[1]]);
+  if (g.ggTags && g.ggTags.length) rows.push(['Tagi GG.deals', g.ggTags.join(', ')]);
+  if (!rows.length) return '';
+  const link = g.ggSlug ? ` <a href="https://gg.deals/game/${encodeURIComponent(g.ggSlug)}/" target="_blank" rel="noopener">GG.deals ↗</a>` : '';
+  return `<div class="w info"><b>Informacje</b>${link}<dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div>`;
+}
 
 function gameForm(id) {
   const g = id ? Store.get(id) : { platform: 'PC', status: 'backlog', format: 'Cyfrowa' };
@@ -103,6 +129,7 @@ function gameForm(id) {
     <label>Godziny gry<input name="hours" type="number" min="0" step="0.1" inputmode="decimal" value="${esc(g.hours)}"></label>
     <label class="ck"><input name="priority" type="checkbox" ${g.priority ? 'checked' : ''}> Priorytet w backlogu</label>
     <label class="w">Notatki<textarea name="notes" rows="3" maxlength="2000">${esc(g.notes)}</textarea></label>
+    ${details(g)}
   </div><div class="dbtn"><button type="button" id="delBtn" style="visibility:${id ? 'visible' : 'hidden'}">Usuń</button>
   <span><button type="button" id="cancel">Anuluj</button><button class="pri" type="submit">Zapisz</button></span></div></form>`);
   const F = $('gf');
@@ -139,9 +166,9 @@ function settings() {
     <p class="mut">Adres Twojego Workera Cloudflare i token aplikacji (instrukcja w README). Zapisują się na Dysku, więc wpisujesz je raz.</p>
     <div class="f"><label class="w">Adres Workera<input id="wUrl" type="url" placeholder="https://polka-steam.TWOJA-NAZWA.workers.dev" value="${esc(sm.workerUrl)}"></label>
     <label class="w">Token aplikacji (APP_TOKEN)<input id="wTok" type="password" autocomplete="off" value="${esc(sm.token)}"></label></div>
-    <h3>GG.deals</h3>
-    <p class="mut">Przeciągnij ten przycisk na pasek zakładek przeglądarki: <a class="chip" id="ggBm2" href="#">Półka gier – eksport</a>. Potem otwórz swoją kolekcję na gg.deals i kliknij zakładkę.</p>
-    <div class="acts"><button id="ggOpen">Wklej z GG.deals</button></div>
+    <h3>GG.deals i Exophase</h3>
+    <p class="mut">Przeciągnij ten przycisk na pasek zakładek przeglądarki: <a class="chip" id="ggBm2" href="#">Półka gier – eksport</a>. Potem otwórz swoją kolekcję na gg.deals albo profil na exophase.com i kliknij zakładkę.</p>
+    <div class="acts"><button id="ggOpen">Wklej dane z zakładki</button></div>
     <h3>Kopia zapasowa</h3>
     <div class="acts"><button id="bExp">Pobierz kopię (JSON)</button><label class="mut" style="display:flex;align-items:center;gap:8px">Wczytaj z pliku <input type="file" id="bImp" accept=".json,application/json"></label></div>
     <p class="mut" style="font-size:14px">Wczytasz tu też kopię skopiowaną z wersji testowej w Claude.</p>
@@ -264,7 +291,6 @@ async function steamImport() {
   };
 }
 
-const GG_EXPORT_SRC = "async function ggExport() {\n  if (!/(^|\\.)gg\\.deals$/.test(location.hostname) || !/\\/collection\\//.test(location.pathname)) {\n    alert('Otw\u00f3rz swoj\u0105 kolekcj\u0119 na gg.deals (np. link \u201eUdost\u0119pnij\u201d) i kliknij zak\u0142adk\u0119 jeszcze raz.');\n    return;\n  }\n  const base = location.origin + location.pathname;\n  const box = document.createElement('div');\n  box.style.cssText = 'position:fixed;z-index:2147483647;inset:20px;max-width:640px;margin:auto;height:fit-content;background:#fff;color:#17151b;border-radius:16px;padding:20px;font:16px/1.5 system-ui,sans-serif;box-shadow:0 20px 60px rgba(0,0,0,.5)';\n  box.textContent = 'P\u00f3\u0142ka gier: pobieram kolekcj\u0119\u2026';\n  document.body.appendChild(box);\n  const seen = new Map();\n  const txt = el => (el ? el.textContent.trim() : '');\n  try {\n    for (const [type, kind] of [[1, 'game'], [3, 'bundle']]) {\n      for (let p = 1; p < 400; p++) {\n        const r = await fetch(base + '?type=' + type + '&page=' + p, { credentials: 'include' });\n        const d = new DOMParser().parseFromString(await r.text(), 'text/html');\n        const its = [...d.querySelectorAll('.collection-item')];\n        for (const e of its) {\n          const id = e.dataset.containerGameId;\n          if (!id || seen.has(id)) continue;\n          const time = e.querySelector('time[datetime]');\n          const stars = (e.querySelector('.rating-stars') || { getAttribute: () => '' }).getAttribute('aria-label') || '';\n          const img = e.querySelector('img');\n          seen.set(id, {\n            ggId: id,\n            title: e.dataset.gameTitle || txt(e.querySelector('.game-info-title')),\n            kind,\n            stores: [...e.querySelectorAll('.collection-drms .drm .sr-only')].map(txt),\n            tags: [...new Set([...e.querySelectorAll('.badge-user-tag')].map(txt))],\n            added: time ? time.getAttribute('datetime') : '',\n            rating: (stars.match(/(\\d+(?:\\.\\d+)?)\\s*\\/\\s*5/) || [])[1] || '',\n            platforms: [...e.querySelectorAll('.tag-platforms .sr-only')].map(x => x.textContent).join('').replace(/^\\s*Platforms:\\s*/i, ''),\n            img: img ? (img.getAttribute('data-src') || img.getAttribute('src') || '') : '',\n          });\n        }\n        box.textContent = 'P\u00f3\u0142ka gier: pobieram kolekcj\u0119\u2026 ' + seen.size;\n        if (!its.length || !d.querySelector('a[href*=\"page=' + (p + 1) + '\"]')) break;\n      }\n    }\n  } catch (err) {\n    box.textContent = 'P\u00f3\u0142ka gier: nie uda\u0142o si\u0119 pobra\u0107 kolekcji (' + err.message + '). Od\u015bwie\u017c stron\u0119 i spr\u00f3buj ponownie.';\n    return;\n  }\n  const json = JSON.stringify({ source: 'gg.deals', v: 1, exported: new Date().toISOString(), games: [...seen.values()] });\n  box.textContent = '';\n  const h = document.createElement('b'); h.textContent = 'P\u00f3\u0142ka gier: ' + seen.size + ' gier gotowych do przeniesienia';\n  const p = document.createElement('p'); p.textContent = 'Kliknij \u201eKopiuj\u201d, a potem w aplikacji: Ustawienia \u2192 GG.deals \u2192 Wklej z GG.deals.';\n  const ta = document.createElement('textarea'); ta.value = json; ta.readOnly = true;\n  ta.style.cssText = 'width:100%;height:120px;font:12px monospace;margin:8px 0;border:1px solid #ccc;border-radius:8px';\n  const copy = document.createElement('button'); copy.textContent = 'Kopiuj';\n  const close = document.createElement('button'); close.textContent = 'Zamknij';\n  for (const b of [copy, close]) b.style.cssText = 'font:600 16px system-ui;padding:10px 18px;margin-right:8px;border-radius:10px;border:1px solid #ccc;cursor:pointer;background:#fff;color:#17151b';\n  copy.style.background = '#e3412b'; copy.style.color = '#fff'; copy.style.borderColor = '#e3412b';\n  copy.onclick = async () => {\n    try { await navigator.clipboard.writeText(json); } catch (_) { ta.select(); document.execCommand('copy'); }\n    copy.textContent = 'Skopiowano \u2713';\n  };\n  close.onclick = () => box.remove();\n  box.append(h, p, ta, copy, close);\n}";
 /* ---------- GG.deals ---------- */
 const GG_STORE = { 'Steam': 'Steam', 'GOG': 'GOG', 'Epic Games Launcher': 'Epic', 'Prime Gaming': 'Amazon', 'Microsoft Store': 'Microsoft Store', 'Nintendo eShop': 'Nintendo eShop', 'Other': 'Inne' };
 const ggStore = s => GG_STORE[s] || s;
@@ -289,12 +315,12 @@ function ggPlatform(g) {
   if ((s.length === 1 && s[0] === 'Microsoft Store' && /Xbox/.test(p)) || (/Xbox/.test(p) && !/Windows|Mac|Linux/.test(p))) return 'Xbox Series X';
   return 'PC';
 }
-const bookmarklet = () => 'javascript:' + encodeURIComponent('(' + GG_EXPORT_SRC + ')()');
+const bookmarklet = () => 'javascript:' + encodeURIComponent('(' + polkaExport.toString() + ')()');
 
 function ggPaste() {
-  openDlg(`<h2>Import z GG.deals</h2>
-    <p>Na stronie swojej kolekcji GG.deals kliknij zakładkę „Półka gier – eksport”, potem „Kopiuj”, i wklej tutaj.</p>
-    <div class="f"><label class="w">Dane z GG.deals<textarea id="ggTxt" rows="6" placeholder='{"source":"gg.deals", …}'></textarea></label></div>
+  openDlg(`<h2>Import z GG.deals / Exophase</h2>
+    <p>Na stronie kolekcji GG.deals albo na swoim profilu Exophase kliknij zakładkę „Półka gier – eksport”, potem „Kopiuj”, i wklej tutaj.</p>
+    <div class="f"><label class="w">Skopiowane dane<textarea id="ggTxt" rows="6" placeholder='{"source":"gg.deals", …}'></textarea></label></div>
     <p class="mut" style="font-size:14px">Nie masz jeszcze zakładki? Przeciągnij ten przycisk na pasek zakładek: <a class="chip" id="ggBm" href="#">Półka gier – eksport</a></p>
     <div class="dbtn"><button id="ggX">Anuluj</button><button class="pri" id="ggNext">Dalej</button></div>`);
   $('ggBm').href = bookmarklet();
@@ -302,9 +328,11 @@ function ggPaste() {
   $('ggX').onclick = closeDlg;
   $('ggNext').onclick = () => {
     let data;
-    try { data = JSON.parse($('ggTxt').value.trim()); } catch (_) { toast('To nie wygląda na dane z GG.deals – skopiuj je jeszcze raz'); return; }
-    if (!data || data.source !== 'gg.deals' || !Array.isArray(data.games)) { toast('To nie wygląda na dane z GG.deals'); return; }
-    ggPreview(data.games.filter(g => g && g.title && g.ggId));
+    try { data = JSON.parse($('ggTxt').value.trim()); } catch (_) { toast('To nie wygląda na dane z zakładki – skopiuj je jeszcze raz'); return; }
+    if (!data || !Array.isArray(data.games)) { toast('To nie wygląda na dane z zakładki'); return; }
+    if (data.source === 'gg.deals') ggPreview(data.games.filter(g => g && g.title && g.ggId));
+    else if (data.source === 'exophase') exoPreview(data.games.filter(g => g && g.title));
+    else toast('Nieznane źródło danych');
   };
 }
 
@@ -338,6 +366,8 @@ function ggPreview(rows) {
       const extra = (r.tags || []).filter(t => !ggStatus([t]));
       const cov = r.img && /^https:\/\/img\.gg\.deals\//.test(r.img) ? r.img.replace('_188xr88', '_376xr176') : '';
       const rating = r.rating ? Math.round(Number(r.rating) * 2) : null;
+      const hrs = Math.round(Object.values(r.playtime || {}).reduce((a, b) => a + (Number(b) || 0), 0) * 10) / 10 || null;
+      const d0 = r.details, det = d0 ? { scores: { meta: d0.meta ?? null, metaUser: d0.metaUser ?? null, oc: d0.oc ?? null, steam: d0.steam || '' }, hltb: d0.hltb || {} } : null;
       if (id) {
         const g = Store.get(id);
         const n = { ...g, ggId: r.ggId, stores: [...new Set([...(g.stores || []), ...stores])] };
@@ -345,15 +375,82 @@ function ggPreview(rows) {
         if (!n.rating && rating) n.rating = rating;
         if (!n.cover && cov) n.cover = cov;
         if (extra.length) n.ggTags = extra;
+        if (hrs && hrs > (n.hours || 0)) n.hours = hrs;
+        if (det) { n.scores = det.scores; n.hltb = det.hltb; n.ggSlug = r.slug; }
         out.push([id, n]);
       } else {
         out.push([Store.newId(), {
           title: r.title, platform: ggPlatform(r), format: 'Cyfrowa', stores, status: st || def,
-          rating, added: (r.added || '').slice(0, 10) || today(), ggId: r.ggId, cover: cov, ggTags: extra.length ? extra : undefined, source: 'gg.deals',
+          rating, added: (r.added || '').slice(0, 10) || today(), ggId: r.ggId, ggSlug: r.slug, cover: cov, ggTags: extra.length ? extra : undefined, source: 'gg.deals',
+          hours: hrs, scores: det ? det.scores : undefined, hltb: det ? det.hltb : undefined,
         }]);
       }
     }
     Store.putMany(out); closeDlg(); toast(`Zaimportowano ${out.length} gier z GG.deals`);
+  };
+}
+
+
+/* ---------- Exophase ---------- */
+const EXO_STORE = { steam: 'Steam', gog: 'GOG', epic: 'Epic', nintendo: 'Nintendo eShop', xbox: 'Microsoft Store' };
+function exoPlatform(r) {
+  if (r.env === 'nintendo') return 'Nintendo Switch 2';
+  if (r.env === 'xbox' && (r.platforms || []).some(p => /Xbox/.test(p))) return 'Xbox Series X';
+  return 'PC';
+}
+const ENV_LABEL = { nintendo: 'Nintendo Switch', xbox: 'Xbox', steam: 'Steam', gog: 'GOG', epic: 'Epic' };
+function exoPreview(rows) {
+  const all = Store.list();
+  const byTitle = new Map(all.map(([id, g]) => [norm(g.title), id]));
+  // jedna gra może mieć kilka wpisów (np. Steam i Xbox) – łączymy po tytule
+  const groups = new Map();
+  for (const r of rows) {
+    const k = norm(ggClean(r.title));
+    if (!groups.has(k)) groups.set(k, { title: ggClean(r.title), rows: [] });
+    groups.get(k).rows.push(r);
+  }
+  const plan = [...groups.entries()].map(([k, g]) => ({ ...g, id: byTitle.get(k) || null,
+    minutes: g.rows.reduce((a, r) => a + (r.minutes || 0), 0), last: Math.max(0, ...g.rows.map(r => r.last || 0)), main: g.rows.slice().sort((a, b) => (b.minutes || 0) - (a.minutes || 0))[0] }));
+  const matched = plan.filter(x => x.id), fresh = plan.filter(x => !x.id);
+  const envCount = {};
+  fresh.forEach(x => { const e = x.main.env || 'inne'; envCount[e] = (envCount[e] || 0) + 1; });
+  openDlg(`<h2>Import z Exophase</h2>
+    <p>Exophase zna <b>${plan.length}</b> Twoich gier. Na półce jest już <b>${matched.length}</b> z nich (dopiszę czas gry, datę ostatniej gry i osiągnięcia).</p>
+    ${fresh.length ? `<h3>Gry, których nie ma na półce: ${fresh.length}</h3>
+    <p class="mut" style="font-size:14px">To gry, w które grałeś, ale nie ma ich w Twojej kolekcji (np. z Game Pass, demo albo ze Switcha). Zaznacz platformy, z których chcesz je dodać.</p>
+    <div class="imp" id="exS">${Object.entries(envCount).sort((a, b) => b[1] - a[1]).map(([e, n]) => `<label><input type="checkbox" data-e="${esc(e)}" ${e === 'nintendo' ? 'checked' : ''}><span class="t">${esc(ENV_LABEL[e] || e)}</span><span class="h">${n}</span></label>`).join('')}</div>
+    <div class="f" style="margin-top:12px"><label class="ck w"><input type="checkbox" id="exMin" checked> Pomiń gry z czasem poniżej 30 minut</label>
+    <label class="w">Status nowych gier<select id="exSt">${Object.entries(ST).map(([k, l]) => `<option value="${k}" ${k === 'played' ? 'selected' : ''}>${l} – ${ST_HINT[k]}</option>`).join('')}</select></label></div>` : ''}
+    <div class="dbtn"><button id="exX">Anuluj</button><button class="pri" id="exGo">Importuj</button></div>`);
+  const pick = () => {
+    const on = new Set([...$('dlg').querySelectorAll('#exS input')].filter(b => b.checked).map(b => b.dataset.e));
+    const skip = $('exMin') && $('exMin').checked;
+    return fresh.filter(x => on.has(x.main.env || 'inne') && !(skip && x.minutes < 30));
+  };
+  const label = () => { $('exGo').textContent = `Zaktualizuj ${matched.length}, dodaj ${fresh.length ? pick().length : 0}`; };
+  $('dlg').addEventListener('change', label); label();
+  $('exX').onclick = closeDlg;
+  $('exGo').onclick = () => {
+    const out = [], dt = ts => { if (!ts) return ''; const d = new Date(ts * 1000); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+    for (const x of matched) {
+      const g = Store.get(x.id), n = { ...g }, h = Math.round(x.minutes / 6) / 10;
+      if (h > (n.hours || 0)) n.hours = h;
+      if (x.last && dt(x.last) > (n.lastPlayed || '')) n.lastPlayed = dt(x.last);
+      const ach = x.rows.filter(r => r.awards && r.awards[1]).map(r => r.awards);
+      if (ach.length) n.achievements = ach.reduce((a, b) => [a[0] + b[0], a[1] + b[1]], [0, 0]);
+      if (n.hours !== g.hours || n.lastPlayed !== g.lastPlayed || JSON.stringify(n.achievements) !== JSON.stringify(g.achievements)) out.push([x.id, n]);
+    }
+    const st = $('exSt') ? $('exSt').value : 'played';
+    for (const x of fresh.length ? pick() : []) {
+      const ach = x.rows.filter(r => r.awards && r.awards[1]).map(r => r.awards);
+      out.push([Store.newId(), {
+        title: x.title, platform: exoPlatform(x.main), format: 'Cyfrowa', status: st, hours: Math.round(x.minutes / 6) / 10 || null,
+        lastPlayed: dt(x.last), added: today(), source: 'exophase', exoEnv: [...new Set(x.rows.map(r => r.env))],
+        achievements: ach.length ? ach.reduce((a, b) => [a[0] + b[0], a[1] + b[1]], [0, 0]) : undefined,
+      }]);
+    }
+    if (out.length) Store.putMany(out);
+    closeDlg(); toast(`Exophase: zapisano ${out.length} gier`);
   };
 }
 
@@ -392,7 +489,8 @@ $('addBtn').onclick = () => gameForm();
 $('setBtn').onclick = settings;
 $('steamBtn').onclick = () => {
   openDlg(`<h2>Import</h2><p>Skąd chcesz pobrać gry?</p>
-    <div class="acts"><button class="pri" id="imSteam">Steam (z godzinami i rodziną)</button><button class="pri" id="imGg">GG.deals (wszystkie sklepy)</button></div>
+    <div class="acts"><button class="pri" id="imSteam">Steam (z godzinami i rodziną)</button><button class="pri" id="imGg">GG.deals / Exophase (zakładka)</button></div>
+    <p class="mut" style="font-size:14px">GG.deals: wszystkie sklepy, statusy, czas gry z GOG, oceny i HowLongToBeat. Exophase: czas gry ze Switcha, Xboxa i innych platform oraz data ostatniej gry.</p>
     <div class="dbtn"><span></span><button id="imX">Anuluj</button></div>`);
   $('imSteam').onclick = steamImport; $('imGg').onclick = ggPaste; $('imX').onclick = closeDlg;
 };
