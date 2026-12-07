@@ -39,7 +39,8 @@ const thumb = g => `<span class="ph">${esc(initials(g.title))}</span>${cover(g)}
 const PF_SHORT = { 'PC': 'PC', 'Xbox Series X': 'Xbox', 'Nintendo Switch 2': 'Switch 2', 'GeForce Now': 'GFN', 'Inna': 'Inna' };
 
 let filter = 'all', shown = PAGE, lastDel = null, tTimer, undoFn = null;
-let curView = 'polka', selecting = false, curList = [], jFilter = 'all';
+let curView = 'polka', selecting = false, curList = [];
+const jOn = new Set(['start', 'end', 'change']); let jSt = '';
 const selected = new Set();
 let viewMode = 'grid';
 try { viewMode = localStorage.getItem('gry-view') || 'grid'; } catch (_) { }
@@ -272,13 +273,16 @@ function renderJournal() {
   const years = [...new Set(all.map(e => e.d.slice(0, 4)).concat(String(new Date().getFullYear())))].sort().reverse();
   const yr = yearOptions($('jYear'), years, true);
   const inYear = all.filter(e => yr === 'all' || e.d.startsWith(yr));
-  const groups = { all: () => true, start: e => e.k === 'start', done: e => FINISHED.includes(e.k), other: e => e.k !== 'start' && !FINISHED.includes(e.k) };
-  const cnt = k => inYear.filter(groups[k]).length;
-  $('jTabs').innerHTML = [['all', 'Wszystko'], ['start', 'Rozpoczęte'], ['done', 'Ukończone'], ['other', 'Inne']].map(([k, l]) => `<button aria-pressed="${jFilter === k}" data-j="${k}">${l}<span class="n">${cnt(k)}</span></button>`).join('');
+  // akcje: rozpoczęcie, zakończenie (Completed/Maxed/Played/Retired/Abandoned), zmiana statusu (Shelved, Backlog, Not played)
+  const act = e => e.k === 'start' ? 'start' : ENDED.includes(e.k) ? 'end' : 'change';
+  const cnt = a => inYear.filter(e => act(e) === a).length;
+  $('jTabs').innerHTML = [['start', 'Rozpoczęcie'], ['end', 'Zakończenie'], ['change', 'Zmiana statusu']].map(([a, l]) => `<button aria-pressed="${jOn.has(a)}" data-j="${a}" title="Pokaż / ukryj">${jOn.has(a) ? '✓ ' : ''}${l}<span class="n">${cnt(a)}</span></button>`).join('')
+    + `<select id="jSt" aria-label="Status">${['', ...Object.keys(EV).filter(k => k !== 'start')].map(k => `<option value="${k}" ${k === jSt ? 'selected' : ''}>${k ? EV[k][0] + ' (' + ST[k] + ')' : 'Wszystkie statusy'}</option>`).join('')}</select>`;
+  $('jSt').onchange = e => { jSt = e.target.value; if (jSt) { jOn.add(act({ k: jSt })); } render(); };
   const n = k => inYear.filter(e => e.k === k).length;
   $('jSum').innerHTML = `<span><b>${n('start')}</b>rozpoczętych</span><span><b>${n('completed') + n('maxed')}</b>ukończonych</span><span><b>${n('abandoned')}</b>porzuconych</span><span><b>${n('shelved')}</b>odłożonych</span>`;
-  const list = inYear.filter(groups[jFilter]);
-  if (!list.length) { $('journal').innerHTML = `<div class="empty">${all.length ? 'Brak wpisów w tym okresie.' : 'Dziennik jest pusty. Wpisy pojawią się, gdy zaczniesz lub skończysz grę („Zacznij”, „Completed” albo zmiana statusu w edycji gry), albo gdy gry mają wpisane daty rozpoczęcia i zakończenia.'}</div>`; return; }
+  const list = inYear.filter(e => jOn.has(act(e)) && (!jSt || e.k === jSt));
+  if (!list.length) { $('journal').innerHTML = `<div class="empty">${all.length ? 'Brak wpisów dla tych filtrów.' : 'Dziennik jest pusty. Wpisy pojawią się, gdy zaczniesz lub skończysz grę („Zacznij”, „Completed” albo zmiana statusu w edycji gry), albo gdy gry mają wpisane daty rozpoczęcia i zakończenia.'}</div>`; return; }
   const MONTHS = ['Styczeń', 'Luty', 'Marzec', 'Kwiecień', 'Maj', 'Czerwiec', 'Lipiec', 'Sierpień', 'Wrzesień', 'Październik', 'Listopad', 'Grudzień'];
   let html = '', curM = '';
   for (const e of list) {
@@ -1006,7 +1010,7 @@ document.body.addEventListener('click', e => {
     return;
   }
   const f = e.target.closest('[data-f]'); if (f) { filter = f.dataset.f; shown = PAGE; render(); return; }
-  const j = e.target.closest('[data-j]'); if (j) { jFilter = j.dataset.j; render(); return; }
+  const j = e.target.closest('[data-j]'); if (j) { const a = j.dataset.j; jOn.has(a) ? jOn.delete(a) : jOn.add(a); if (!jOn.size) jOn.add(a); render(); return; }
   const ev = e.target.closest('[data-ev]'); if (ev) { editEvent(ev.dataset.ev, ev.dataset.src, ev.dataset.k, ev.dataset.d); return; }
   if (e.target.id === 'moreBtn') { shown += PAGE; render(); return; }
   const o = e.target.closest('[data-open]');

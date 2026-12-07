@@ -245,3 +245,7 @@ code{background:var(--bg);padding:1px 6px;border-radius:6px;overflow-wrap:anywhe
 .sgt b{font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sgt small{color:var(--mut);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sg.none{min-height:36px}
+
+#jTabs{align-items:center;flex-wrap:wrap}
+#jTabs select{min-height:34px;margin-left:6px}
+#jTabs button[aria-pressed=false]{opacity:.65}
