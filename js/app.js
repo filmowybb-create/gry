@@ -20,7 +20,7 @@ const days = (a, b) => { const x = pd(a), y = pd(b) || pd(today()); return x ? M
 const fmt = s => { const d = pd(s); return d ? d.getDate() + ' ' + MON[d.getMonth()] + ' ' + d.getFullYear() : ''; };
 const col = p => 'var(' + (PF[p] || '--inna') + ')';
 const cover = g => g.steamAppId ? `<img loading="lazy" alt="" src="https://cdn.cloudflare.steamstatic.com/steam/apps/${encodeURIComponent(g.steamAppId)}/header.jpg" onerror="this.remove()">`
-  : g.cover && /^https:\/\/img\.gg\.deals\//.test(g.cover) ? `<img loading="lazy" alt="" src="${esc(g.cover)}" onerror="this.remove()">` : '';
+  : g.cover && /^https:\/\/(img\.gg\.deals|media\.rawg\.io)\//.test(g.cover) ? `<img loading="lazy" alt="" src="${esc(g.cover)}" onerror="this.remove()">` : '';
 const infoLine = g => {
   const sc = g.scores || {}, h = g.hltb || {}, parts = [];
   if (sc.meta) parts.push(`<span title="Metascore">MC ${esc(sc.meta)}</span>`);
@@ -332,11 +332,71 @@ function details(g) {
   return `<div class="w info"><b>Informacje</b>${link}<dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div>`;
 }
 
+
+/* ---------- podpowiedzi z RAWG w formularzu gry ---------- */
+const RAWG_PF = p => {
+  const names = (p || []).map(x => (x.platform || {}).name || '');
+  if (names.some(n => /^PC$/i.test(n))) return 'PC';
+  if (names.some(n => /Switch/i.test(n))) return 'Nintendo Switch 2';
+  if (names.some(n => /Xbox/i.test(n))) return 'Xbox Series X';
+  return null;
+};
+function setupRawgSuggest(F, g, isNew, extra) {
+  const key = Store.steam.rawgKey, inp = F.elements.title, box = $('sug'), hint = $('rwHint');
+  if (!key) { hint.innerHTML = 'Dodaj klucz RAWG (Import → Oceny z RAWG), a aplikacja podpowie grę i uzupełni dane.'; if ($('rwMatch')) $('rwMatch').hidden = true; return; }
+  hint.textContent = isNew ? 'Zacznij pisać – podpowiem grę z RAWG i uzupełnię okładkę, oceny i gatunki.' : (g.rawg && g.rawg.id ? 'Dane z RAWG: dopasowane.' : '');
+  let timer = null, seq = 0, armed = isNew;
+  const search = async q => {
+    const my = ++seq;
+    if (q.trim().length < 3) { box.hidden = true; return; }
+    box.hidden = false; box.innerHTML = '<p class="mut">Szukam…</p>';
+    try {
+      const r = await fetch(`https://api.rawg.io/api/games?key=${encodeURIComponent(key)}&search=${encodeURIComponent(q)}&page_size=6`);
+      if (!r.ok) throw new Error(r.status === 401 ? 'zły klucz API' : 'błąd ' + r.status);
+      const j = await r.json(); if (my !== seq) return;
+      const res = j.results || [];
+      box.innerHTML = res.length ? res.map((m, i) => `<button type="button" class="sg" data-i="${i}">
+          <span class="sgi">${m.background_image && /^https:\/\/media\.rawg\.io\//.test(m.background_image) ? `<img alt="" loading="lazy" src="${esc(m.background_image.replace('/media/', '/media/crop/600/400/'))}">` : ''}</span>
+          <span class="sgt"><b>${esc(m.name)}</b><small>${esc((m.released || '').slice(0, 4))}${(m.platforms || []).length ? ' · ' + esc((m.platforms || []).map(x => (x.platform || {}).name).filter(Boolean).slice(0, 4).join(', ')) : ''}${m.metacritic ? ' · MC ' + esc(m.metacritic) : ''}</small></span></button>`).join('')
+        + '<button type="button" class="sg none" data-i="-1"><span class="sgt"><small>Żadna z tych – zostaw mój tytuł</small></span></button>'
+        : '<p class="mut">Nic nie znaleziono w RAWG – możesz zapisać grę z własnym tytułem.</p>';
+      box._res = res;
+    } catch (e) { if (my === seq) box.innerHTML = `<p class="mut">Nie udało się zapytać RAWG (${esc(e.message)}).</p>`; }
+  };
+  inp.addEventListener('input', () => { if (!armed) return; clearTimeout(timer); timer = setTimeout(() => search(inp.value), 400); });
+  if ($('rwMatch')) $('rwMatch').onclick = () => { armed = true; search(inp.value); };
+  box.addEventListener('click', async e => {
+    const b = e.target.closest('.sg'); if (!b) return;
+    const i = +b.dataset.i; box.hidden = true; armed = false;
+    if (i < 0) { hint.textContent = 'Zostawiam Twój tytuł bez danych z RAWG.'; return; }
+    const m = box._res[i];
+    inp.value = m.name;
+    const data = { rawg: { id: m.id, slug: m.slug, metacritic: m.metacritic || null, rating: m.rating || null, ratings: m.ratings_count || 0,
+      genres: (m.genres || []).map(x => x.name), released: m.released || '', ts: Date.now() } };
+    if (m.background_image && /^https:\/\/media\.rawg\.io\//.test(m.background_image) && !g.steamAppId && !g.cover) data.cover = m.background_image.replace('/media/', '/media/crop/600/400/');
+    extra.data = data;
+    extra.scores = m.metacritic && !(g.scores || {}).meta ? { meta: m.metacritic } : null;
+    if (isNew) { const pf = RAWG_PF(m.platforms); if (pf && F.elements.platform.value === 'PC' && pf !== 'PC') F.elements.platform.value = pf; }
+    hint.textContent = `Wybrano: ${m.name}${m.released ? ' (' + m.released.slice(0, 4) + ')' : ''}${m.metacritic ? ' · MC ' + m.metacritic : ''}${data.rawg.genres.length ? ' · ' + data.rawg.genres.slice(0, 3).join(', ') : ''}. Dane zapiszą się po kliknięciu „Zapisz”.`;
+    // identyfikator Steam (okładka i późniejsze dopasowanie importu ze Steama)
+    if (!g.steamAppId) {
+      try {
+        const r = await fetch(`https://api.rawg.io/api/games/${m.id}/stores?key=${encodeURIComponent(key)}`);
+        const j = r.ok ? await r.json() : {};
+        const st = (j.results || []).find(x => x.store_id === 1 && /\/app\/(\d+)/.test(x.url || ''));
+        if (st) { data.steamAppId = Number(st.url.match(/\/app\/(\d+)/)[1]); delete data.cover; }
+      } catch (_) { }
+    }
+  });
+}
+
 function gameForm(id) {
   const g = id ? Store.get(id) : { platform: 'PC', status: 'backlog', format: 'Cyfrowa' };
   const opt = (arr, v) => arr.map(([k, l]) => `<option value="${esc(k)}" ${k === v ? 'selected' : ''}>${esc(l)}</option>`).join('');
   openDlg(`<form id="gf"><h2>${id ? 'Edytuj grę' : 'Dodaj grę'}</h2><div class="f">
-    <label class="w">Tytuł<input name="title" required maxlength="140" autocomplete="off" value="${esc(g.title)}"></label>
+    <div class="w ttl"><label>Tytuł<input name="title" required maxlength="140" autocomplete="off" value="${esc(g.title)}"></label>
+      <div class="ttl-row"><span id="rwHint" class="mut"></span>${id ? '<button type="button" class="ghost" id="rwMatch">Dopasuj w RAWG</button>' : ''}</div>
+      <div class="sug" id="sug" hidden></div></div>
     <label>Platforma<select name="platform">${opt(Object.keys(PF).map(k => [k, k]), g.platform)}</select></label>
     <label>Status<select name="status">${opt(Object.entries(ST).map(([k, l]) => [k, l + ' – ' + ST_HINT[k]]), g.status)}</select></label>
     <label>Format<select name="format">${opt(FORMATS.map(k => [k, k]), g.format)}</select></label>
@@ -353,6 +413,8 @@ function gameForm(id) {
   </div><div class="dbtn"><button type="button" id="delBtn" style="visibility:${id ? 'visible' : 'hidden'}">Usuń</button>
   <span><button type="button" id="cancel">Anuluj</button><button class="pri" type="submit">Zapisz</button></span></div></form>`);
   const F = $('gf');
+  const extra = {};
+  setupRawgSuggest(F, g, !id, extra);
   const pick = new Set(storesOf(g));
   const known = [...new Set([...STORES, ...Store.list().flatMap(([, x]) => storesOf(x)), ...pick])];
   const drawStores = () => {
@@ -374,6 +436,8 @@ function gameForm(id) {
       n[el.name] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? (el.value === '' ? null : Number(el.value)) : el.value.trim();
     }
     if (!n.title) return;
+    Object.assign(n, extra.data || {});
+    if (extra.scores) n.scores = { ...(n.scores || {}), ...extra.scores };
     n.stores = [...pick];
     if (old && n.hours !== old.hours) n.hoursManual = n.hours != null;
     if (!old && n.hours != null) n.hoursManual = true;

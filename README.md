@@ -80,6 +80,8 @@ Import możesz powtarzać – gry już będące na półce nie dublują się, ty
 
 ## Oceny z RAWG (Metascore, ocena graczy, gatunki)
 
+Po dodaniu klucza RAWG formularz „+ Dodaj grę” podpowiada gry już podczas pisania tytułu. Po wybraniu gry z listy aplikacja uzupełnia okładkę, Metascore, gatunki, datę premiery, platformę (np. Switch) i – jeśli gra jest na Steamie – jej identyfikator Steam. Przy istniejącej grze przycisk „Dopasuj w RAWG” pozwala poprawić błędne dopasowanie.
+
 1. Wejdź na https://rawg.io/apidocs, kliknij **Get API Key**, załóż konto i wypełnij krótki formularz (projekt: „Półka gier”, adres: `https://filmowybb-create.github.io/gry/`).
 2. W aplikacji: **Import → Oceny z RAWG**, wklej klucz i kliknij **Pobierz**. Klucz zapisuje się na Dysku.
 
