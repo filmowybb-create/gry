@@ -134,7 +134,7 @@ function settings() {
     <div class="acts"><button id="bExp">Pobierz kopię (JSON)</button><label class="mut" style="display:flex;align-items:center;gap:8px">Wczytaj z pliku <input type="file" id="bImp" accept=".json,application/json"></label></div>
     <p class="mut" style="font-size:14px">Wczytasz tu też kopię skopiowaną z wersji testowej w Claude.</p>
     <div class="dbtn"><span></span><span><button class="pri" id="sClose">Gotowe</button></span></div>`);
-  const saveSteam = () => { const u = $('wUrl').value.trim().replace(/\/+$/, ''), t = $('wTok').value.trim(); if (u !== sm.workerUrl || t !== sm.token) Store.setSteam({ workerUrl: u, token: t }); };
+  const saveSteam = () => { let u = $('wUrl').value.trim().replace(/\/+$/, ''); if (u && !/^https?:\/\//i.test(u)) u = 'https://' + u; $('wUrl').value = u, t = $('wTok').value.trim(); if (u !== sm.workerUrl || t !== sm.token) Store.setSteam({ workerUrl: u, token: t }); };
   $('sClose').onclick = () => { saveSteam(); closeDlg(); };
   $('wUrl').onchange = saveSteam; $('wTok').onchange = saveSteam;
   if ($('sCid')) $('sCid').onchange = e => { Store.setSettings({ clientId: e.target.value.trim() }); G.preload(); };
@@ -171,8 +171,11 @@ async function steamImport() {
   openDlg(`<h2>Import ze Steam</h2><p>Pobieram listę gier…</p>`);
   let games;
   try {
-    const r = await fetch(sm.workerUrl, { headers: { 'X-Token': sm.token }, cache: 'no-store' });
-    const j = await r.json().catch(() => ({}));
+    let url = sm.workerUrl;
+    if (!/^https?:\/\//i.test(url)) { url = 'https://' + url; Store.setSteam({ workerUrl: url }); }
+    const r = await fetch(url, { headers: { 'X-Token': sm.token }, cache: 'no-store' });
+    const j = await r.json().catch(() => null);
+    if (!j) throw new Error('Pod adresem ' + url + ' nie odpowiada Worker z kodu Półki gier (błąd ' + r.status + '). Sprawdź adres w Ustawieniach i czy wkleiłeś kod Workera i kliknąłeś Deploy.');
     if (!r.ok) throw new Error(j.error || 'Błąd ' + r.status);
     games = j.games || [];
   } catch (e) {
