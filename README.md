@@ -77,6 +77,13 @@ Na **exophase.com** (Twój profil) ta sama zakładka pobiera czas gry ze wszystk
 
 Import możesz powtarzać – gry już będące na półce nie dublują się, tylko dostają aktualne dane. W imporcie z GG.deals wybierasz, co zrobić ze statusami gier, które już są na półce: nie zmieniać (domyślnie), zmienić tylko gry w Backlogu albo nadpisać statusami z GG.deals. Aplikacja zapamiętuje wybór.
 
+## Oceny z RAWG (Metascore, ocena graczy, gatunki)
+
+1. Wejdź na https://rawg.io/apidocs, kliknij **Get API Key**, załóż konto i wypełnij krótki formularz (projekt: „Półka gier”, adres: `https://filmowybb-create.github.io/gry/`).
+2. W aplikacji: **Import → Oceny z RAWG**, wklej klucz i kliknij **Pobierz**. Klucz zapisuje się na Dysku.
+
+Pobieranie całej półki trwa kilka minut. Następnym razem aplikacja pobierze tylko gry bez danych (albo starsze niż 90 dni). Metascore z GG.deals nie jest nadpisywany, chyba że zaznaczysz tę opcję. Gatunki trafiają do wyszukiwarki (wpisz np. „RPG”) i do statystyk. Darmowy plan RAWG: 20 000 zapytań miesięcznie, tylko do użytku niekomercyjnego, z linkiem do RAWG (jest w stopce).
+
 ## Krok 3. Zainstaluj na urządzeniach
 
 - **Windows:** otwórz adres w Edge lub Chrome i kliknij ikonę instalacji na pasku adresu.

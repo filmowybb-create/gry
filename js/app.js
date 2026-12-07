@@ -93,7 +93,7 @@ function renderShelf() {
   const q = norm($('q').value), pf = $('pf').value, sf = $('sf').value, so = $('sort').value;
   const stores = [...new Set(all.flatMap(([, g]) => storesOf(g)))].sort();
   $('sf').innerHTML = '<option value="">Wszystkie sklepy</option>' + stores.map(s => `<option ${s === sf ? 'selected' : ''}>${esc(s)}</option>`).join('');
-  const list = all.filter(([, g]) => (filter === 'all' || g.status === filter) && (!pf || g.platform === pf) && (!sf || storesOf(g).includes(sf)) && (!q || norm(g.title + ' ' + (g.notes || '') + ' ' + (g.familyOwner || '')).includes(q)));
+  const list = all.filter(([, g]) => (filter === 'all' || g.status === filter) && (!pf || g.platform === pf) && (!sf || storesOf(g).includes(sf)) && (!q || norm(g.title + ' ' + (g.notes || '') + ' ' + (g.familyOwner || '') + ' ' + ((g.rawg || {}).genres || []).join(' ')).includes(q)));
   const by = {
     upd: (a, b) => (b.updated || 0) - (a.updated || 0), title: (a, b) => a.title.localeCompare(b.title, 'pl'),
     pri: (a, b) => (!!b.priority - !!a.priority) || a.title.localeCompare(b.title, 'pl'), hours: (a, b) => (b.hours || 0) - (a.hours || 0),
@@ -249,6 +249,9 @@ function renderStats() {
   const bySt = {}; all.forEach(([, g]) => (storesOf(g).length ? storesOf(g) : ['bez sklepu']).forEach(s => bySt[s] = (bySt[s] || 0) + 1));
   $('stStore').innerHTML = hbars(Object.entries(bySt).sort((a, b) => b[1] - a[1]).map(([s, n]) => [s, n]));
 
+  const byG = {}; all.forEach(([, g]) => ((g.rawg || {}).genres || []).forEach(x => byG[x] = (byG[x] || 0) + 1));
+  const gs = Object.entries(byG).sort((a, b) => b[1] - a[1]).slice(0, 10);
+  $('stGenre').innerHTML = gs.length ? hbars(gs) + '<p class="mut" style="font-size:12px;margin:10px 0 0">Gatunki: <a href="https://rawg.io" target="_blank" rel="noopener">RAWG</a></p>' : '<p class="mut">Brak danych o gatunkach – pobierz oceny z RAWG (Import → Oceny z RAWG).</p>';
   const top = all.filter(([, g]) => g.hours).sort((a, b) => b[1].hours - a[1].hours).slice(0, 10);
   $('stTop').innerHTML = top.length ? hbars(top.map(([id, g]) => [g.title, g.hours, col(g.platform), id]), v => v + ' h') + `<p class="mut" style="font-size:13px;margin:10px 0 0">Łącznie na półce: ${hours} h</p>` : '<p class="mut">Brak danych o czasie gry – zaimportuj Steam, GG.deals albo Exophase.</p>';
 
@@ -277,8 +280,13 @@ function details(g) {
   if (g.lastPlayed) rows.push(['Ostatnio grane', fmt(g.lastPlayed)]);
   if (g.achievements) rows.push(['Osiągnięcia', g.achievements[0] + ' / ' + g.achievements[1]]);
   if (g.ggTags && g.ggTags.length) rows.push(['Tagi GG.deals', g.ggTags.join(', ')]);
+  const rw = g.rawg || {};
+  if (rw.rating) rows.push(['RAWG', 'gracze ' + rw.rating + ' / 5' + (rw.ratings ? ' (' + rw.ratings + ' ocen)' : '')]);
+  if (rw.genres && rw.genres.length) rows.push(['Gatunki', rw.genres.join(', ')]);
+  if (rw.released) rows.push(['Premiera', fmt(rw.released)]);
   if (!rows.length) return '';
-  const link = g.ggSlug ? ` <a href="https://gg.deals/game/${encodeURIComponent(g.ggSlug)}/" target="_blank" rel="noopener">GG.deals ↗</a>` : '';
+  const link = (g.ggSlug ? ` <a href="https://gg.deals/game/${encodeURIComponent(g.ggSlug)}/" target="_blank" rel="noopener">GG.deals ↗</a>` : '')
+    + (rw.slug ? ` <a href="https://rawg.io/games/${encodeURIComponent(rw.slug)}" target="_blank" rel="noopener">RAWG ↗</a>` : '');
   return `<div class="w info"><b>Informacje</b>${link}<dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div>`;
 }
 
@@ -336,6 +344,9 @@ function settings() {
     <h3>GG.deals i Exophase</h3>
     <p class="mut">Przeciągnij ten przycisk na pasek zakładek przeglądarki: <a class="chip" id="ggBm2" href="#">Półka gier – eksport</a>. Potem otwórz swoją kolekcję na gg.deals albo profil na exophase.com i kliknij zakładkę.</p>
     <div class="acts"><button id="ggOpen">Wklej dane z zakładki</button></div>
+    <h3>Oceny (RAWG)</h3>
+    <p class="mut">Metascore, ocena graczy i gatunki z bazy RAWG. ${Store.steam.rawgKey ? 'Klucz API jest zapisany.' : 'Potrzebny darmowy klucz API.'}</p>
+    <div class="acts"><button id="rwOpen">Pobierz oceny z RAWG</button><button class="ghost" id="rwKeyBtn">${Store.steam.rawgKey ? 'Zmień klucz' : 'Dodaj klucz'}</button></div>
     <h3>Kopia zapasowa</h3>
     <div class="acts"><button id="bExp">Pobierz kopię (JSON)</button><label class="mut" style="display:flex;align-items:center;gap:8px">Wczytaj z pliku <input type="file" id="bImp" accept=".json,application/json"></label></div>
     <p class="mut" style="font-size:14px">Wczytasz tu też kopię skopiowaną z wersji testowej w Claude.</p>
@@ -352,6 +363,7 @@ function settings() {
   if ($('sNow')) $('sNow').onclick = () => doSync(true);
   $('ggBm2').href = bookmarklet(); $('ggBm2').onclick = e => { e.preventDefault(); toast('Przeciągnij ten przycisk na pasek zakładek'); };
   $('ggOpen').onclick = ggPaste;
+  $('rwOpen').onclick = rawgFetch; $('rwKeyBtn').onclick = () => rawgSetup(settings);
   $('bExp').onclick = () => {
     const blob = new Blob([JSON.stringify(Store.exportData(), null, 1)], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'polka-gier-' + today() + '.json'; a.click();
@@ -373,6 +385,103 @@ function settings() {
 }
 
 /* ---------- Steam ---------- */
+/* ---------- RAWG: Metascore, ocena graczy, gatunki ---------- */
+// Dane pobierane bezpośrednio z przeglądarki (RAWG pozwala na CORS). Darmowy klucz: rawg.io/apidocs
+const RAWG_TTL = 90 * 864e5;
+function rawgPick(title, results, platform) {
+  const t = norm(ggClean(title));
+  const fam = { 'PC': /pc|mac|linux/i, 'Xbox Series X': /xbox/i, 'Nintendo Switch 2': /nintendo|switch/i }[platform];
+  let best = null, bestScore = 0;
+  for (const r of results || []) {
+    const n = norm(r.name);
+    if (/\bdlc\b|soundtrack/i.test(r.name) && !/\bdlc\b|soundtrack/i.test(title)) continue;
+    let s = n === t ? 10 : (n.startsWith(t) || t.startsWith(n)) && Math.min(n.length, t.length) >= 4 ? 4 : n.includes(t) || t.includes(n) ? 2 : 0;
+    if (!s) continue;
+    if (fam && (r.platforms || []).some(p => fam.test(p.platform && p.platform.name || ''))) s += 1;
+    if (r.metacritic) s += 0.5;
+    if (s > bestScore) { bestScore = s; best = r; }
+  }
+  return best;
+}
+function rawgSetup(after) {
+  openDlg(`<h2>Oceny z RAWG</h2>
+    <p>RAWG to darmowa baza gier z oceną Metacritic, oceną graczy i gatunkami. Potrzebny jest darmowy klucz API (raz, ok. minuty):</p>
+    <ol style="margin:8px 0 0;padding-left:20px;font-size:14px">
+      <li>Wejdź na <a href="https://rawg.io/apidocs" target="_blank" rel="noopener">rawg.io/apidocs</a> i kliknij „Get API Key”.</li>
+      <li>Załóż konto (lub zaloguj się) i wypełnij krótki formularz – jako nazwę projektu wpisz np. „Półka gier”, adres: <code>https://filmowybb-create.github.io/gry/</code>.</li>
+      <li>Skopiuj klucz i wklej go poniżej. Zapisze się na Twoim Dysku, więc na telefonie nie trzeba go wpisywać.</li></ol>
+    <div class="f" style="margin-top:12px"><label class="w">Klucz API RAWG<input id="rwKey" type="text" autocomplete="off" value="${esc(Store.steam.rawgKey || '')}"></label></div>
+    <div class="dbtn"><button id="rwX">Anuluj</button><button class="pri" id="rwSave">Zapisz</button></div>`);
+  $('rwX').onclick = closeDlg;
+  $('rwSave').onclick = () => {
+    const k = $('rwKey').value.trim();
+    if (!/^[a-f0-9]{20,}$/i.test(k)) { toast('To nie wygląda na klucz RAWG (ciąg liter i cyfr)'); return; }
+    Store.setSteam({ rawgKey: k });
+    after ? after() : closeDlg();
+  };
+}
+function rawgFetch() {
+  const key = Store.steam.rawgKey;
+  if (!key) { rawgSetup(rawgFetch); return; }
+  const all = Store.list();
+  const fresh = ([, g]) => g.rawg && Date.now() - (g.rawg.ts || 0) < RAWG_TTL;
+  const todoMissing = all.filter(x => !fresh(x));
+  openDlg(`<h2>Oceny z RAWG</h2>
+    <p>Gier na półce: <b>${all.length}</b>, bez danych z RAWG: <b>${todoMissing.length}</b>. Pobranie trwa ok. ${Math.max(1, Math.ceil(todoMissing.length / 300))} min.</p>
+    <div class="f" style="margin-top:8px"><label class="ck w"><input type="checkbox" id="rwAll"> Odśwież też gry, które mają już dane z RAWG</label>
+    <label class="ck w"><input type="checkbox" id="rwOver"> Nadpisz Metascore pobrany wcześniej z GG.deals</label></div>
+    <p class="mut" style="font-size:13px">Gra jest dopasowywana po tytule i platformie. Jeśli coś się nie zgadza, popraw tytuł w edycji gry i pobierz ponownie. <span id="rwKeyLink" style="text-decoration:underline;cursor:pointer">Zmień klucz API</span></p>
+    <p id="rwProg" class="mut"></p>
+    <div class="dbtn"><button id="rwX">Zamknij</button><button class="pri" id="rwGo">Pobierz</button></div>`);
+  $('rwKeyLink').onclick = () => rawgSetup(rawgFetch);
+  let running = false, stop = false;
+  $('rwX').onclick = () => { if (running) { stop = true; $('rwX').textContent = 'Kończę…'; } else closeDlg(); };
+  $('rwGo').onclick = async () => {
+    const list = ($('rwAll').checked ? all : todoMissing).map(([id]) => id);
+    const over = $('rwOver').checked;
+    if (!list.length) { toast('Wszystkie gry mają już dane z RAWG'); return; }
+    running = true; $('rwGo').disabled = true; $('rwX').textContent = 'Przerwij';
+    let n = 0, found = 0, miss = 0, err = '';
+    const batch = [];
+    const flush = () => { if (batch.length) Store.putMany(batch.splice(0)); };
+    const one = async id => {
+      const g = Store.get(id); if (!g) return;
+      const q = ggClean(g.title);
+      const r = await fetch(`https://api.rawg.io/api/games?key=${encodeURIComponent(key)}&search=${encodeURIComponent(q)}&page_size=8`);
+      if (r.status === 401 || r.status === 403) throw new Error('RAWG odrzucił klucz API – sprawdź go w ustawieniach.');
+      if (r.status === 429) throw new Error('Wykorzystano miesięczny limit zapytań RAWG. Spróbuj w przyszłym miesiącu.');
+      if (!r.ok) throw new Error('RAWG zwrócił błąd ' + r.status);
+      const j = await r.json();
+      const m = rawgPick(g.title, j.results, g.platform);
+      const n2 = { ...g, rawg: m ? {
+        id: m.id, slug: m.slug, metacritic: m.metacritic || null, rating: m.rating || null, ratings: m.ratings_count || 0,
+        genres: (m.genres || []).map(x => x.name), released: m.released || '', ts: Date.now(),
+      } : { none: true, ts: Date.now() } };
+      if (m && m.metacritic) {
+        const sc = { ...(g.scores || {}) };
+        if (!sc.meta || over) { sc.meta = m.metacritic; n2.scores = sc; }
+        found++;
+      } else if (m) found++; else miss++;
+      batch.push([id, n2]);
+    };
+    const queue = list.slice();
+    const worker = async () => {
+      while (queue.length && !stop && !err) {
+        const id = queue.shift();
+        try { await one(id); } catch (e) { err = e.message; break; }
+        n++;
+        $('rwProg').textContent = `Pobrano ${n} z ${list.length}…`;
+        if (batch.length >= 40) flush();
+        await new Promise(r => setTimeout(r, 120));
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    flush();
+    running = false; $('rwX').textContent = 'Zamknij'; $('rwGo').disabled = false;
+    $('rwProg').innerHTML = `${err ? `<b style="color:var(--acc)">${esc(err)}</b><br>` : ''}Gotowe. Sprawdzone: ${n}, dopasowane: ${found}, bez dopasowania: ${miss}${stop ? ' (przerwano)' : ''}.`;
+  };
+}
+
 async function steamImport() {
   const sm = Store.steam;
   if (!sm.workerUrl || !sm.token) { settings(); toast('Najpierw wpisz adres Workera i token'); return; }
@@ -664,10 +773,10 @@ $('addBtn').onclick = () => gameForm();
 $('setBtn').onclick = settings;
 $('steamBtn').onclick = () => {
   openDlg(`<h2>Import</h2><p>Skąd chcesz pobrać gry?</p>
-    <div class="acts"><button class="pri" id="imSteam">Steam (z godzinami i rodziną)</button><button class="pri" id="imGg">GG.deals / Exophase (zakładka)</button></div>
-    <p class="mut" style="font-size:14px">GG.deals: wszystkie sklepy, statusy, czas gry z GOG, oceny i HowLongToBeat. Exophase: czas gry ze Switcha, Xboxa i innych platform oraz data ostatniej gry.</p>
+    <div class="acts"><button class="pri" id="imSteam">Steam (z godzinami i rodziną)</button><button class="pri" id="imGg">GG.deals / Exophase (zakładka)</button><button class="pri" id="imRw">Oceny z RAWG</button></div>
+    <p class="mut" style="font-size:14px">GG.deals: wszystkie sklepy, statusy, czas gry z GOG, oceny i HowLongToBeat. Exophase: czas gry ze Switcha, Xboxa i innych platform oraz data ostatniej gry. RAWG: Metascore, ocena graczy i gatunki dla całej półki w kilka minut.</p>
     <div class="dbtn"><span></span><button id="imX">Anuluj</button></div>`);
-  $('imSteam').onclick = steamImport; $('imGg').onclick = ggPaste; $('imX').onclick = closeDlg;
+  $('imSteam').onclick = steamImport; $('imGg').onclick = ggPaste; $('imRw').onclick = rawgFetch; $('imX').onclick = closeDlg;
 };
 document.body.addEventListener('click', e => {
   const b = e.target.closest('[data-a]');
