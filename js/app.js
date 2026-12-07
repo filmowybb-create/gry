@@ -241,7 +241,9 @@ function events() {
     const lastEnd = g.finished && ENDED.includes(g.status) ? log.map(e => e.s).lastIndexOf(g.status) : -1;
     log.forEach((e, i) => { if (i !== lastStart && i !== lastEnd) add(e.d, id, g, e.s === 'playing' ? 'start' : e.s, 'log:' + i); });
   }
-  return out.sort((a, b) => b.d.localeCompare(a.d) || a.g.title.localeCompare(b.g.title, 'pl'));
+  // najnowsze na górze; tego samego dnia kolejność logiczna: zakończenie nad zmianą statusu, a ta nad rozpoczęciem
+  const rank = e => e.k === 'start' ? 0 : ENDED.includes(e.k) ? 2 : 1;
+  return out.sort((a, b) => b.d.localeCompare(a.d) || a.g.title.localeCompare(b.g.title, 'pl') || rank(b) - rank(a));
 }
 /* Edycja wpisu dziennika: zmiana daty albo usunięcie. */
 function editEvent(id, src, k, d) {
