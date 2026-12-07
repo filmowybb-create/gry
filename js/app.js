@@ -1,0 +1,278 @@
+/* Półka gier – interfejs */
+'use strict';
+{
+const ST = { backlog: 'Do zagrania', playing: 'Gram', done: 'Ukończona', dropped: 'Porzucona', wishlist: 'Lista życzeń' };
+const PF = { 'PC': '--pc', 'Xbox Series X': '--xbox', 'Nintendo Switch 2': '--switch', 'GeForce Now': '--gfn', 'Inna': '--inna' };
+const FORMATS = ['Cyfrowa', 'Pudełkowa', 'Subskrypcja', 'Chmura'];
+const MON = ['sty', 'lut', 'mar', 'kwi', 'maj', 'cze', 'lip', 'sie', 'wrz', 'paź', 'lis', 'gru'];
+const PAGE = 120;
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pad = n => String(n).padStart(2, '0');
+const today = () => { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+const pd = s => { if (!s) return null; const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const days = (a, b) => { const x = pd(a), y = pd(b) || pd(today()); return x ? Math.max(0, Math.round((y - x) / 864e5)) : null; };
+const fmt = s => { const d = pd(s); return d ? d.getDate() + ' ' + MON[d.getMonth()] + ' ' + d.getFullYear() : ''; };
+const col = p => 'var(' + (PF[p] || '--inna') + ')';
+const cover = g => g.steamAppId ? `<img loading="lazy" alt="" src="https://cdn.cloudflare.steamstatic.com/steam/apps/${encodeURIComponent(g.steamAppId)}/header.jpg" onerror="this.remove()">` : '';
+const plural = n => n === 1 ? 'grę' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'gry' : 'gier';
+const norm = t => String(t || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[™®©]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+
+let filter = 'all', shown = PAGE, lastDel = null, tTimer;
+
+/* ---------- komunikaty ---------- */
+function toast(m, undo) {
+  $('tMsg').textContent = m; $('tUndo').style.display = undo ? '' : 'none';
+  $('toast').classList.add('on'); clearTimeout(tTimer);
+  tTimer = setTimeout(() => $('toast').classList.remove('on'), 6000);
+}
+$('tUndo').onclick = () => { if (lastDel) { Store.put(lastDel[0], lastDel[1]); lastDel = null; } $('toast').classList.remove('on'); };
+
+/* ---------- widok ---------- */
+function render() {
+  const all = Store.list(); const y = new Date().getFullYear();
+  const done = all.filter(([, g]) => g.status === 'done');
+  const dur = done.map(([, g]) => g.started && g.finished ? days(g.started, g.finished) : null).filter(v => v != null);
+  const avg = dur.length ? Math.round(dur.reduce((a, b) => a + b, 0) / dur.length) : '–';
+  const st = [[all.length, 'gier na półce'], [all.filter(([, g]) => g.status === 'backlog').length, 'czeka w backlogu'], [done.filter(([, g]) => (g.finished || '').startsWith(y)).length, 'ukończone w ' + y], [avg, 'śr. dni do ukończenia']];
+  $('stats').innerHTML = st.map(([v, l]) => `<div class="stat"><b>${esc(v)}</b><span>${l}</span></div>`).join('');
+
+  const now = all.filter(([, g]) => g.status === 'playing').sort((a, b) => (a[1].started || '').localeCompare(b[1].started || ''));
+  $('now').innerHTML = now.length ? now.map(([id, g]) => `<div class="big" style="--c:${col(g.platform)}">${cover(g)}<div class="in">
+      <span class="mut" style="font-size:14px">${esc(g.platform)}${g.hours ? ' · ' + esc(g.hours) + ' h' : ''}</span><h3>${esc(g.title)}</h3>
+      <span class="mut" style="font-size:14px">${g.started ? 'od ' + fmt(g.started) : 'bez daty startu'}</span>
+      <div class="days">${g.started ? days(g.started) + ' <span style="font-size:16px;font-weight:500">dni</span>' : ''}</div>
+      <div class="acts"><button class="pri" data-a="fin" data-id="${esc(id)}">Ukończona</button><button data-a="drop" data-id="${esc(id)}">Porzuć</button><button data-a="edit" data-id="${esc(id)}">Edytuj</button></div></div></div>`).join('')
+    : `<div class="empty">Nic teraz nie grasz. Wybierz coś z backlogu i kliknij „Zacznij”.</div>`;
+
+  const counts = { all: all.length }; for (const k in ST) counts[k] = all.filter(([, g]) => g.status === k).length;
+  $('tabs').innerHTML = [['all', 'Wszystkie'], ...Object.entries(ST)].map(([k, l]) => `<button aria-pressed="${filter === k}" data-f="${k}">${l} <span class="mut">${counts[k]}</span></button>`).join('');
+
+  const q = norm($('q').value), pf = $('pf').value, so = $('sort').value;
+  const list = all.filter(([, g]) => (filter === 'all' || g.status === filter) && (!pf || g.platform === pf) && (!q || norm(g.title + ' ' + (g.notes || '')).includes(q)));
+  const by = {
+    upd: (a, b) => (b.updated || 0) - (a.updated || 0), title: (a, b) => a.title.localeCompare(b.title, 'pl'),
+    pri: (a, b) => (!!b.priority - !!a.priority) || a.title.localeCompare(b.title, 'pl'), hours: (a, b) => (b.hours || 0) - (a.hours || 0),
+    start: (a, b) => (b.started || '').localeCompare(a.started || ''), fin: (a, b) => (b.finished || '').localeCompare(a.finished || ''),
+  }[so];
+  list.sort((a, b) => by(a[1], b[1]));
+  $('grid').innerHTML = list.length ? list.slice(0, shown).map(([id, g]) => {
+    const d = g.status === 'done' && g.started && g.finished ? days(g.started, g.finished) : null;
+    const act = ['backlog', 'wishlist', 'dropped'].includes(g.status) ? `<button data-a="start" data-id="${esc(id)}">Zacznij</button>` : g.status === 'playing' ? `<button data-a="fin" data-id="${esc(id)}">Ukończona</button>` : '';
+    return `<div class="box" tabindex="0" data-open="${esc(id)}" style="--c:${col(g.platform)}">${cover(g)}<div class="in">
+      <h4>${g.priority ? '<span class="star" title="Priorytet">★</span> ' : ''}${esc(g.title)}</h4>
+      <div class="meta"><span>${esc(g.platform)}</span><span>${esc(g.format || '')}</span>${g.rating ? `<span>ocena ${esc(g.rating)}/10</span>` : ''}${g.hours ? `<span>${esc(g.hours)} h</span>` : ''}</div>
+      <div class="meta"><span class="chip">${ST[g.status] || ''}</span>${g.started ? `<span>start ${fmt(g.started)}</span>` : ''}${g.finished ? `<span>koniec ${fmt(g.finished)}</span>` : ''}${d != null ? `<span>${d} dni</span>` : ''}</div>
+      ${act ? `<div class="acts">${act}</div>` : ''}</div></div>`;
+  }).join('') : `<div class="empty">${all.length ? 'Brak gier dla tych filtrów.' : 'Półka jest pusta. Dodaj grę przyciskiem „+ Dodaj grę”, zaimportuj bibliotekę Steam albo wczytaj kopię zapasową w ustawieniach.'}</div>`;
+  $('more').innerHTML = list.length > shown ? `<button id="moreBtn">Pokaż więcej (${list.length - shown})</button>` : '';
+
+  const years = [...new Set(done.map(([, g]) => (g.finished || '').slice(0, 4)).filter(Boolean).concat(String(y)))].sort().reverse();
+  const cur = years.includes($('ySel').value) ? $('ySel').value : String(y);
+  $('ySel').innerHTML = years.map(v => `<option ${v === cur ? 'selected' : ''}>${esc(v)}</option>`).join('');
+  const m = Array(12).fill(0); done.forEach(([, g]) => { if ((g.finished || '').startsWith(cur)) m[+g.finished.slice(5, 7) - 1]++; });
+  const mx = Math.max(1, ...m); $('yTitle').textContent = 'Ukończone w ' + cur + ': ' + m.reduce((a, b) => a + b, 0);
+  $('year').innerHTML = m.map((v, i) => `<div class="col"><b>${v || ''}</b><div class="bar-y" style="height:${v / mx * 100}%"></div><span>${MON[i]}</span></div>`).join('');
+}
+
+/* ---------- okna ---------- */
+const openDlg = html => { $('dlg').innerHTML = html; $('ov').classList.add('on'); const f = $('dlg').querySelector('input,select,button'); f && f.focus(); };
+const closeDlg = () => $('ov').classList.remove('on');
+$('ov').addEventListener('click', e => { if (e.target === $('ov')) closeDlg(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDlg(); });
+
+function gameForm(id) {
+  const g = id ? Store.get(id) : { platform: 'PC', status: 'backlog', format: 'Cyfrowa' };
+  const opt = (arr, v) => arr.map(([k, l]) => `<option value="${esc(k)}" ${k === v ? 'selected' : ''}>${esc(l)}</option>`).join('');
+  openDlg(`<form id="gf"><h2>${id ? 'Edytuj grę' : 'Dodaj grę'}</h2><div class="f">
+    <label class="w">Tytuł<input name="title" required maxlength="140" autocomplete="off" value="${esc(g.title)}"></label>
+    <label>Platforma<select name="platform">${opt(Object.keys(PF).map(k => [k, k]), g.platform)}</select></label>
+    <label>Status<select name="status">${opt(Object.entries(ST), g.status)}</select></label>
+    <label>Format<select name="format">${opt(FORMATS.map(k => [k, k]), g.format)}</select></label>
+    <label>Ocena (1–10)<input name="rating" type="number" min="1" max="10" step="1" inputmode="numeric" value="${esc(g.rating)}"></label>
+    <label>Rozpoczęta<input name="started" type="date" value="${esc(g.started)}"></label>
+    <label>Ukończona<input name="finished" type="date" value="${esc(g.finished)}"></label>
+    <label>Godziny gry<input name="hours" type="number" min="0" step="0.1" inputmode="decimal" value="${esc(g.hours)}"></label>
+    <label class="ck"><input name="priority" type="checkbox" ${g.priority ? 'checked' : ''}> Priorytet w backlogu</label>
+    <label class="w">Notatki<textarea name="notes" rows="3" maxlength="2000">${esc(g.notes)}</textarea></label>
+  </div><div class="dbtn"><button type="button" id="delBtn" style="visibility:${id ? 'visible' : 'hidden'}">Usuń</button>
+  <span><button type="button" id="cancel">Anuluj</button><button class="pri" type="submit">Zapisz</button></span></div></form>`);
+  const F = $('gf');
+  $('cancel').onclick = closeDlg;
+  $('delBtn').onclick = () => { const old = Store.get(id); Store.remove(id); lastDel = [id, old]; closeDlg(); toast('Usunięto „' + old.title + '”', true); };
+  F.onsubmit = e => {
+    e.preventDefault();
+    const n = id ? { ...Store.get(id) } : { added: today() };
+    for (const el of F.elements) {
+      if (!el.name) continue;
+      n[el.name] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? (el.value === '' ? null : Number(el.value)) : el.value.trim();
+    }
+    if (!n.title) return;
+    if (n.status === 'playing' && !n.started) n.started = today();
+    if (n.status === 'done' && !n.finished) n.finished = today();
+    Store.put(id || Store.newId(), n); closeDlg();
+  };
+}
+
+/* ---------- ustawienia ---------- */
+function settings() {
+  const S = Store.settings, sm = Store.steam;
+  const g = S.googleOn
+    ? `<p>Połączono${S.googleEmail ? ' jako <b>' + esc(S.googleEmail) + '</b>' : ''}. Dane są w ukrytym folderze aplikacji na Twoim Dysku Google.</p>
+       <div class="acts"><button id="sNow">Synchronizuj teraz</button><button id="sOut">Rozłącz</button></div>`
+    : `<p>Synchronizacja przez ukryty folder aplikacji na Twoim Dysku Google, jak w Zadaniach.</p>
+       <div class="f"><label class="w">OAuth Client ID<input id="sCid" type="text" value="${esc(S.clientId)}"></label></div>
+       <div class="acts" style="margin-top:10px"><button class="pri" id="sIn">Połącz z Google</button></div>`;
+  openDlg(`<h2>Ustawienia</h2>
+    <h3>Konto Google</h3>${g}
+    <h3>Steam</h3>
+    <p class="mut">Adres Twojego Workera Cloudflare i token aplikacji (instrukcja w README). Zapisują się na Dysku, więc wpisujesz je raz.</p>
+    <div class="f"><label class="w">Adres Workera<input id="wUrl" type="url" placeholder="https://polka-steam.TWOJA-NAZWA.workers.dev" value="${esc(sm.workerUrl)}"></label>
+    <label class="w">Token aplikacji (APP_TOKEN)<input id="wTok" type="password" autocomplete="off" value="${esc(sm.token)}"></label></div>
+    <h3>Kopia zapasowa</h3>
+    <div class="acts"><button id="bExp">Pobierz kopię (JSON)</button><label class="mut" style="display:flex;align-items:center;gap:8px">Wczytaj z pliku <input type="file" id="bImp" accept=".json,application/json"></label></div>
+    <p class="mut" style="font-size:14px">Wczytasz tu też kopię skopiowaną z wersji testowej w Claude.</p>
+    <div class="dbtn"><span></span><span><button class="pri" id="sClose">Gotowe</button></span></div>`);
+  const saveSteam = () => { const u = $('wUrl').value.trim().replace(/\/+$/, ''), t = $('wTok').value.trim(); if (u !== sm.workerUrl || t !== sm.token) Store.setSteam({ workerUrl: u, token: t }); };
+  $('sClose').onclick = () => { saveSteam(); closeDlg(); };
+  $('wUrl').onchange = saveSteam; $('wTok').onchange = saveSteam;
+  if ($('sCid')) $('sCid').onchange = e => { Store.setSettings({ clientId: e.target.value.trim() }); G.preload(); };
+  if ($('sIn')) $('sIn').onclick = async () => {
+    try { await G.getToken(true); Store.setSettings({ googleOn: true }); G.whoami().then(m => m && Store.setSettings({ googleEmail: m })).catch(() => { }); await doSync(); settings(); toast('Połączono z Google'); }
+    catch (e) { toast(e.message); }
+  };
+  if ($('sOut')) $('sOut').onclick = () => { G.signOut(); Store.setSettings({ googleOn: false }); banner(''); setSync(); settings(); };
+  if ($('sNow')) $('sNow').onclick = () => doSync(true);
+  $('bExp').onclick = () => {
+    const blob = new Blob([JSON.stringify(Store.exportData(), null, 1)], { type: 'application/json' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'polka-gier-' + today() + '.json'; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  };
+  $('bImp').onchange = async e => {
+    const file = e.target.files[0]; if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      const rows = Array.isArray(data) ? data.map(r => [r && r.id, r]) : Object.entries((data && data.games) || {});
+      const ok = rows.filter(([, r]) => r && !r.deleted && r.title).map(([id, r]) => {
+        const { id: _, updated, ...g } = r; g.title = String(g.title);
+        return [String(id || Store.newId()).replace(/[^A-Za-z0-9_-]/g, '') || Store.newId(), g];
+      });
+      Store.putMany(ok); toast('Wczytano ' + ok.length + ' gier');
+    } catch (err) { toast('Nie udało się odczytać pliku'); }
+    e.target.value = '';
+  };
+}
+
+/* ---------- Steam ---------- */
+async function steamImport() {
+  const sm = Store.steam;
+  if (!sm.workerUrl || !sm.token) { settings(); toast('Najpierw wpisz adres Workera i token'); return; }
+  openDlg(`<h2>Import ze Steam</h2><p>Pobieram listę gier…</p>`);
+  let games;
+  try {
+    const r = await fetch(sm.workerUrl, { headers: { 'X-Token': sm.token }, cache: 'no-store' });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'Błąd ' + r.status);
+    games = j.games || [];
+  } catch (e) {
+    openDlg(`<h2>Import ze Steam</h2><p>Nie udało się pobrać biblioteki: ${esc(e.message === 'Failed to fetch' ? 'brak połączenia z Workerem (sprawdź adres i ALLOWED_ORIGIN)' : e.message)}</p><div class="dbtn"><span></span><button id="x">Zamknij</button></div>`);
+    $('x').onclick = closeDlg; return;
+  }
+  const all = Store.list();
+  const byApp = new Map(all.filter(([, g]) => g.steamAppId).map(([id, g]) => [String(g.steamAppId), id]));
+  const byTitle = new Map(all.filter(([, g]) => g.platform === 'PC' && !g.steamAppId).map(([id, g]) => [norm(g.title), id]));
+  const upd = [], fresh = [];
+  for (const s of games) {
+    if (!s || !s.name) continue;
+    const id = byApp.get(String(s.appid)) || byTitle.get(norm(s.name));
+    const h = Math.round(s.minutes / 6) / 10;
+    if (id) {
+      const g = Store.get(id);
+      if (String(g.steamAppId) !== String(s.appid) || h > (g.hours || 0)) upd.push([id, { ...g, steamAppId: s.appid, hours: Math.max(h, g.hours || 0) || null }]);
+    } else fresh.push({ ...s, h });
+  }
+  fresh.sort((a, b) => b.minutes - a.minutes || a.name.localeCompare(b.name, 'pl'));
+  openDlg(`<h2>Import ze Steam</h2>
+    <p>Na Steam masz <b>${games.length}</b> gier. ${upd.length ? `Na półce zaktualizuję <b>${upd.length}</b> (godziny i okładki). ` : ''}${fresh.length ? `Nowe gry: <b>${fresh.length}</b>, zaznacz, które dodać.` : 'Nie ma nowych gier.'}</p>
+    ${fresh.length ? `<div class="acts"><button id="iAll">Zaznacz wszystkie</button><button id="iNone">Odznacz</button><button id="iPlayed">Tylko grane</button></div>
+    <div class="imp" id="iList">${fresh.map((s, i) => `<label><input type="checkbox" data-i="${i}" checked><span class="t">${esc(s.name)}</span><span class="h">${s.minutes ? esc(s.h) + ' h' : 'nie grane'}</span></label>`).join('')}</div>
+    <div class="f" style="margin-top:12px"><label>Status nowych gier<select id="iSt">${Object.entries(ST).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label></div>` : ''}
+    <div class="dbtn"><button id="iCancel">Anuluj</button><button class="pri" id="iGo">${fresh.length ? 'Importuj' : 'Zapisz zmiany'}</button></div>`);
+  const boxes = () => [...$('dlg').querySelectorAll('#iList input')];
+  const label = () => { const n = boxes().filter(b => b.checked).length; $('iGo').textContent = fresh.length ? `Importuj ${n} ${plural(n)}` : 'Zapisz zmiany'; };
+  if (fresh.length) {
+    $('iAll').onclick = () => { boxes().forEach(b => b.checked = true); label(); };
+    $('iNone').onclick = () => { boxes().forEach(b => b.checked = false); label(); };
+    $('iPlayed').onclick = () => { boxes().forEach(b => b.checked = fresh[b.dataset.i].minutes > 0); label(); };
+    $('iList').addEventListener('change', label); label();
+  }
+  $('iCancel').onclick = closeDlg;
+  $('iGo').onclick = () => {
+    const status = fresh.length ? $('iSt').value : 'backlog';
+    const add = boxes().filter(b => b.checked).map(b => fresh[b.dataset.i]).map(s => [Store.newId() + s.appid, {
+      title: s.name, platform: 'PC', format: 'Cyfrowa', status, steamAppId: s.appid, hours: s.h || null, added: today(), source: 'steam',
+    }]);
+    if (upd.length || add.length) Store.putMany([...upd, ...add]);
+    closeDlg(); toast(`Dodano ${add.length}, zaktualizowano ${upd.length}`);
+  };
+}
+
+/* ---------- synchronizacja z Dyskiem ---------- */
+let syncTimer = null, authBusy = false;
+function setSync(txt) {
+  const S = Store.settings, L = Store.local;
+  $('syncBtn').textContent = txt || (!S.googleOn ? 'Tylko na tym urządzeniu' : L.lastSync ? 'Zsynchr. ' + new Date(L.lastSync).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' }) : 'Nie zsynchronizowano');
+}
+function banner(html) { $('banner').innerHTML = html; }
+async function doSync(interactive) {
+  if (!Store.settings.googleOn) return;
+  try {
+    if (interactive && !G.hasValidToken()) await G.getToken(true);
+    setSync('Synchronizuję…'); await G.syncData(); banner(''); setSync();
+  } catch (e) {
+    if (e.needAuth) { setSync('Sesja wygasła'); banner(`<div class="note"><span>Sesja Google wygasła. Dotknij dowolnego miejsca, aby ją odnowić.</span><button class="pri" id="reAuth">Połącz</button></div>`); }
+    else { setSync('Błąd synchronizacji'); console.warn(e); }
+  }
+}
+function scheduleSync() { clearTimeout(syncTimer); syncTimer = setTimeout(() => { if (Store.local.dirty) doSync(false); }, 1500); }
+// Pierwsze dotknięcie po wygaśnięciu sesji (lub 5 min przed) odnawia ją oknem Google, które samo się zamyka.
+document.addEventListener('pointerdown', () => {
+  const S = Store.settings;
+  if (!S.googleOn || authBusy || !navigator.onLine || G.expiresIn() > 5 * 60e3) return;
+  authBusy = true;
+  G.getToken(true, true).then(() => doSync(false)).catch(() => { }).finally(() => { authBusy = false; });
+}, true);
+$('syncBtn').onclick = () => doSync(true);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && G.hasValidToken()) doSync(false); });
+window.addEventListener('online', () => { if (G.hasValidToken()) doSync(false); });
+
+/* ---------- zdarzenia ---------- */
+$('pf').innerHTML = '<option value="">Wszystkie platformy</option>' + Object.keys(PF).map(p => `<option>${p}</option>`).join('');
+$('addBtn').onclick = () => gameForm();
+$('setBtn').onclick = settings;
+$('steamBtn').onclick = steamImport;
+document.body.addEventListener('click', e => {
+  const b = e.target.closest('[data-a]');
+  if (b) {
+    e.stopPropagation(); const id = b.dataset.id, g = { ...Store.get(id) };
+    if (b.dataset.a === 'start') { g.status = 'playing'; g.started = today(); g.finished = ''; Store.put(id, g); }
+    else if (b.dataset.a === 'fin') { g.status = 'done'; g.finished = today(); if (!g.started) g.started = today(); Store.put(id, g); toast('Gratulacje! „' + g.title + '” ukończona'); }
+    else if (b.dataset.a === 'drop') { g.status = 'dropped'; Store.put(id, g); }
+    else gameForm(id);
+    return;
+  }
+  const f = e.target.closest('[data-f]'); if (f) { filter = f.dataset.f; shown = PAGE; render(); return; }
+  if (e.target.id === 'moreBtn') { shown += PAGE; render(); return; }
+  const o = e.target.closest('[data-open]'); if (o) gameForm(o.dataset.open);
+});
+$('grid').addEventListener('keydown', e => { const o = e.target.closest('[data-open]'); if (o && e.target === o && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); gameForm(o.dataset.open); } });
+['q', 'pf', 'sort'].forEach(i => $(i).addEventListener('input', () => { shown = PAGE; render(); }));
+$('ySel').addEventListener('input', render);
+
+Store.on(() => { render(); if (Store.local.dirty) scheduleSync(); });
+render(); setSync();
+G.preload();
+if (Store.settings.googleOn) doSync(false);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
+}

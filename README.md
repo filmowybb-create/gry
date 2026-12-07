@@ -1,0 +1,77 @@
+# Półka gier – instrukcja
+
+Twoja prywatna aplikacja do kolekcji gier i backlogu. Działa na Windows i Androidzie jako PWA, czyli strona, którą instalujesz jak zwykłą aplikację. Dane są na urządzeniu i synchronizują się przez ukryty folder aplikacji na Twoim Dysku Google, tak samo jak w Zadaniach.
+
+## Co potrafi
+
+- **Statusy:** Do zagrania, Gram, Ukończona, Porzucona, Lista życzeń.
+- **Daty:** „Zacznij” wpisuje dzisiejszą datę rozpoczęcia, „Ukończona” – datę ukończenia. Obie możesz poprawić ręcznie.
+- **Teraz gram:** gry w trakcie na górze, z liczbą dni od startu.
+- **Platformy:** PC, Xbox Series X, Nintendo Switch 2, GeForce Now, Inna – każda z własnym kolorem.
+- Format, ocena 1–10, godziny gry, notatki, gwiazdka priorytetu.
+- Wyszukiwarka, filtr platform, sortowanie, statystyki i wykres ukończeń w roku.
+- **Import biblioteki Steam** z godzinami gry i okładkami (wymaga Workera, patrz krok 2).
+- Kopia zapasowa do pliku JSON i wczytywanie z pliku (także kopii z wersji testowej w Claude).
+- Działa offline i synchronizuje się po powrocie sieci.
+
+---
+
+## Krok 1. GitHub Pages
+
+1. W repozytorium wejdź w **Settings → Pages**.
+2. Jako **Source** wybierz „Deploy from a branch”, gałąź `main`, folder `/ (root)` i zapisz.
+3. Po minucie aplikacja będzie pod adresem `https://filmowybb-create.github.io/gry/`.
+
+**Google:** nic nie trzeba ustawiać. Aplikacja używa tego samego Client ID co Zadania, a adres `https://filmowybb-create.github.io` jest już dodany w Google Cloud. W aplikacji wejdź w **⚙ Ustawienia → Połącz z Google**. Google zapyta tylko o dostęp do ukrytego folderu aplikacji na Dysku.
+
+## Krok 2. Import ze Steam (ok. 10 min, jednorazowo)
+
+Steam nie pozwala stronom pytać swojego API bezpośrednio, a klucza API nie wolno trzymać w kodzie strony (repozytorium jest publiczne). Dlatego listę gier pobiera mały, darmowy **Cloudflare Worker**, który trzyma klucz u siebie.
+
+1. **Klucz Steam API:** wejdź na https://steamcommunity.com/dev/apikey, zaloguj się, jako domenę wpisz `filmowybb-create.github.io` i skopiuj klucz.
+2. **SteamID64:** na Steam kliknij swój profil → *Szczegóły konta*. Pod nazwą konta jest „Steam ID” – 17 cyfr zaczynających się od `7656…`. Możesz też wkleić link do profilu na https://steamid.io.
+3. **Worker:**
+   - załóż darmowe konto na https://dash.cloudflare.com;
+   - **Workers & Pages → Create → Create Worker**, nazwij go np. `polka-steam` i kliknij **Deploy**;
+   - **Edit code**, usuń przykładowy kod, wklej całą zawartość pliku `worker/steam-worker.js` z tego repozytorium i kliknij **Deploy**;
+   - wejdź w **Settings → Variables and Secrets** i dodaj:
+     - `STEAM_API_KEY` – typ **Secret**, klucz z punktu 1,
+     - `STEAM_ID` – typ **Text**, numer z punktu 2,
+     - `APP_TOKEN` – typ **Secret**, dowolne długie hasło (np. 30 losowych znaków); chroni Workera przed obcymi;
+   - zapisz (**Deploy**). Adres Workera widać na górze, np. `https://polka-steam.twoja-nazwa.workers.dev`.
+4. W aplikacji: **⚙ Ustawienia → Steam** wpisz adres Workera i ten sam `APP_TOKEN`. Ustawienia zapiszą się na Dysku, więc na telefonie nie trzeba ich wpisywać drugi raz.
+5. Kliknij **Steam** na górnym pasku. Zobaczysz nowe gry z godzinami. Zaznacz, które dodać („Tylko grane” wybiera gry z czasem gry), i wybierz ich status. Gry, które już masz na półce jako PC, dostaną aktualne godziny i okładki.
+
+Import możesz powtarzać kiedy chcesz – nie robi duplikatów, a nowe zakupy pojawią się na liście.
+
+> Jeśli Worker zwraca błąd o braku listy gier, sprawdź `STEAM_ID`, a w ustawieniach prywatności Steam ustaw **Szczegóły gier** na „Publiczne”.
+
+## Krok 3. Zainstaluj na urządzeniach
+
+- **Windows:** otwórz adres w Edge lub Chrome i kliknij ikonę instalacji na pasku adresu.
+- **Android:** w Chrome menu **⋮ → Zainstaluj aplikację**.
+
+Na każdym urządzeniu połącz się z Google w Ustawieniach – dane same się połączą.
+
+---
+
+## Dobrze wiedzieć
+
+- **Sesja Google trwa godzinę.** Po jej wygaśnięciu pierwsze dotknięcie ekranu otwiera na moment okno Google, które samo się zamyka.
+- **Konflikty:** gdy zmienisz tę samą grę na dwóch urządzeniach, wygrywa późniejsza zmiana.
+- **Przeniesienie danych z wersji testowej w Claude:** tam kliknij „Kopiuj kopię zapasową (JSON)”, wklej do pliku `.json` w Notatniku i wczytaj go w **Ustawienia → Wczytaj z pliku**.
+- **Aktualizacja aplikacji:** podmień pliki w repozytorium. Po ponownym otwarciu aplikacja pobierze nową wersję.
+
+## Struktura plików
+
+```
+index.html              – szkielet strony
+css/app.css             – wygląd (jasny/ciemny, układ na telefon)
+js/store.js             – dane lokalne i łączenie zmian
+js/google.js            – logowanie Google i synchronizacja przez Dysk
+js/app.js               – interfejs i import ze Steam
+sw.js                   – praca offline
+manifest.webmanifest    – instalacja jako aplikacja
+icons/                  – ikony
+worker/steam-worker.js  – kod Cloudflare Workera (nie jest częścią strony)
+```

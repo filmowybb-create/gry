@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Półka gier</title>
+  <meta name="description" content="Kolekcja gier i backlog z datami rozpoczęcia i ukończenia">
+  <meta name="theme-color" content="#e3412b">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <header class="bar">
+    <div class="bar-in">
+      <a class="brand" href="./"><img src="icons/icon.svg" alt="" width="30" height="30"><span>Półka gier</span></a>
+      <span class="grow"></span>
+      <button class="sync" id="syncBtn" title="Synchronizuj teraz"></button>
+      <button id="steamBtn" title="Importuj bibliotekę Steam">Steam</button>
+      <button id="setBtn" aria-label="Ustawienia" title="Ustawienia">⚙</button>
+      <button class="pri" id="addBtn">+ Dodaj grę</button>
+    </div>
+  </header>
+  <div id="banner"></div>
+
+  <main>
+    <section class="band">
+      <div class="stats" id="stats"></div>
+    </section>
+
+    <section class="band pt0">
+      <h2>Teraz gram</h2>
+      <div class="now" id="now"></div>
+    </section>
+
+    <section class="band pt0">
+      <h2>Cała półka</h2>
+      <div class="ctl"><div class="tabs" id="tabs" role="group" aria-label="Status"></div></div>
+      <div class="ctl">
+        <input id="q" type="search" placeholder="Szukaj tytułu lub notatki" aria-label="Szukaj" autocomplete="off">
+        <select id="pf" aria-label="Platforma"></select>
+        <select id="sort" aria-label="Sortowanie">
+          <option value="upd">Ostatnio zmieniane</option><option value="title">Tytuł A–Z</option>
+          <option value="pri">Priorytet najpierw</option><option value="hours">Najwięcej godzin</option>
+          <option value="start">Data rozpoczęcia</option><option value="fin">Data ukończenia</option>
+        </select>
+      </div>
+      <div class="grid" id="grid"></div>
+      <div class="more" id="more"></div>
+    </section>
+
+    <section class="band pt0">
+      <div class="yhead"><h2 id="yTitle">Ukończone w tym roku</h2><select id="ySel" aria-label="Rok"></select></div>
+      <div class="year" id="year"></div>
+    </section>
+  </main>
+
+  <div class="ov" id="ov" role="dialog" aria-modal="true"><div class="dlg" id="dlg"></div></div>
+  <div class="toast" id="toast" role="status"><span id="tMsg"></span><button id="tUndo">Cofnij</button></div>
+
+  <script src="js/store.js"></script>
+  <script src="js/google.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
