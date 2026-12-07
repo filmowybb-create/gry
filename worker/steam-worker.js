@@ -9,8 +9,42 @@
  *   STEAM_API_KEY  (Secret)  – klucz z https://steamcommunity.com/dev/apikey
  *   STEAM_ID       (Text)    – Twój 64-bitowy SteamID (17 cyfr, zaczyna się od 7656…)
  *   APP_TOKEN      (Secret)  – dowolne długie hasło; to samo wpisujesz w aplikacji
+ *   FAMILY         (Text)    – opcjonalnie: członkowie rodziny Steam, po przecinku –
+ *                              SteamID64 albo nazwa z adresu profilu /id/NAZWA/
  *   ALLOWED_ORIGIN (Text)    – opcjonalnie, domyślnie https://filmowybb-create.github.io
  */
+const API = 'https://api.steampowered.com';
+async function steam(path, params, key) {
+  const q = new URLSearchParams({ format: 'json', key, ...params });
+  const r = await fetch(`${API}/${path}?${q}`, { headers: { 'User-Agent': 'polka-gier' } });
+  if (r.status === 401 || r.status === 403) throw new Error('Steam odrzucił klucz API (sprawdź STEAM_API_KEY)');
+  if (!r.ok) throw new Error('Steam zwrócił błąd ' + r.status);
+  return (await r.json().catch(() => ({}))).response || {};
+}
+async function owned(steamid, key) {
+  const resp = await steam('IPlayerService/GetOwnedGames/v1/', { steamid, include_appinfo: '1', include_played_free_games: '1' }, key);
+  return resp.games ? resp.games.map(g => ({ appid: g.appid, name: g.name, minutes: g.playtime_forever || 0, last: g.rtime_last_played || 0 })) : null;
+}
+async function family(list, key) {
+  const items = String(list || '').split(/[\s,;]+/).map(s => s.trim().replace(/\/+$/, '').replace(/^.*\/(id|profiles)\//, '')).filter(Boolean);
+  const ids = [];
+  for (const it of items) {
+    if (/^\d{17}$/.test(it)) { ids.push(it); continue; }
+    const r = await steam('ISteamUser/ResolveVanityURL/v1/', { vanityurl: it }, key).catch(() => ({}));
+    ids.push(r.steamid || ('?' + it));
+  }
+  const real = ids.filter(i => !i.startsWith('?'));
+  const names = {};
+  if (real.length) {
+    const r = await fetch(`${API}/ISteamUser/GetPlayerSummaries/v2/?key=${encodeURIComponent(key)}&steamids=${real.join(',')}`).then(r => r.json()).catch(() => ({}));
+    for (const p of (r.response && r.response.players) || []) names[p.steamid] = p.personaname;
+  }
+  return Promise.all(ids.map(async id => {
+    if (id.startsWith('?')) return { steamid: '', name: id.slice(1), games: [], error: 'Nie znaleziono profilu' };
+    const games = await owned(id, key).catch(() => null);
+    return { steamid: id, name: names[id] || id, games: (games || []).map(g => ({ appid: g.appid, name: g.name })), error: games ? '' : 'Profil ma ukryte szczegóły gier' };
+  }));
+}
 export default {
   async fetch(req, env) {
     const allowed = env.ALLOWED_ORIGIN || 'https://filmowybb-create.github.io';
@@ -28,18 +62,13 @@ export default {
     if (!env.APP_TOKEN || req.headers.get('X-Token') !== env.APP_TOKEN) return json({ error: 'Zły token aplikacji' }, 401);
     if (!env.STEAM_API_KEY || !env.STEAM_ID) return json({ error: 'Brak STEAM_API_KEY lub STEAM_ID w ustawieniach Workera' }, 500);
 
-    const url = 'https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/?format=json&include_appinfo=1&include_played_free_games=1'
-      + '&key=' + encodeURIComponent(env.STEAM_API_KEY) + '&steamid=' + encodeURIComponent(env.STEAM_ID);
-    let r;
-    try { r = await fetch(url, { headers: { 'User-Agent': 'polka-gier' } }); }
-    catch (e) { return json({ error: 'Steam nie odpowiada' }, 502); }
-    if (r.status === 401 || r.status === 403) return json({ error: 'Steam odrzucił klucz API (sprawdź STEAM_API_KEY)' }, 502);
-    if (!r.ok) return json({ error: 'Steam zwrócił błąd ' + r.status }, 502);
-
-    const data = await r.json().catch(() => ({}));
-    const resp = data.response || {};
-    if (!resp.games) return json({ error: 'Steam nie zwrócił listy gier. Sprawdź STEAM_ID i czy w ustawieniach prywatności Steam „Szczegóły gier” nie są ustawione na „Prywatne”.' }, 404);
-    const games = resp.games.map(g => ({ appid: g.appid, name: g.name, minutes: g.playtime_forever || 0, last: g.rtime_last_played || 0 }));
-    return json({ count: games.length, games });
+    try {
+      const games = await owned(env.STEAM_ID, env.STEAM_API_KEY);
+      if (!games) return json({ error: 'Steam nie zwrócił listy gier. Sprawdź STEAM_ID i czy w ustawieniach prywatności Steam „Szczegóły gier” nie są ustawione na „Prywatne”.' }, 404);
+      const fam = env.FAMILY ? await family(env.FAMILY, env.STEAM_API_KEY) : [];
+      return json({ count: games.length, games, family: fam });
+    } catch (e) {
+      return json({ error: e.message || 'Steam nie odpowiada' }, 502);
+    }
   },
 };

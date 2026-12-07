@@ -3,7 +3,7 @@
 {
 const ST = { backlog: 'Do zagrania', playing: 'Gram', done: 'Ukończona', dropped: 'Porzucona', wishlist: 'Lista życzeń' };
 const PF = { 'PC': '--pc', 'Xbox Series X': '--xbox', 'Nintendo Switch 2': '--switch', 'GeForce Now': '--gfn', 'Inna': '--inna' };
-const FORMATS = ['Cyfrowa', 'Pudełkowa', 'Subskrypcja', 'Chmura'];
+const FORMATS = ['Cyfrowa', 'Pudełkowa', 'Rodzina Steam', 'Subskrypcja', 'Chmura'];
 const MON = ['sty', 'lut', 'mar', 'kwi', 'maj', 'cze', 'lip', 'sie', 'wrz', 'paź', 'lis', 'gru'];
 const PAGE = 120;
 
@@ -50,7 +50,7 @@ function render() {
   $('tabs').innerHTML = [['all', 'Wszystkie'], ...Object.entries(ST)].map(([k, l]) => `<button aria-pressed="${filter === k}" data-f="${k}">${l} <span class="mut">${counts[k]}</span></button>`).join('');
 
   const q = norm($('q').value), pf = $('pf').value, so = $('sort').value;
-  const list = all.filter(([, g]) => (filter === 'all' || g.status === filter) && (!pf || g.platform === pf) && (!q || norm(g.title + ' ' + (g.notes || '')).includes(q)));
+  const list = all.filter(([, g]) => (filter === 'all' || g.status === filter) && (!pf || g.platform === pf) && (!q || norm(g.title + ' ' + (g.notes || '') + ' ' + (g.familyOwner || '')).includes(q)));
   const by = {
     upd: (a, b) => (b.updated || 0) - (a.updated || 0), title: (a, b) => a.title.localeCompare(b.title, 'pl'),
     pri: (a, b) => (!!b.priority - !!a.priority) || a.title.localeCompare(b.title, 'pl'), hours: (a, b) => (b.hours || 0) - (a.hours || 0),
@@ -62,7 +62,7 @@ function render() {
     const act = ['backlog', 'wishlist', 'dropped'].includes(g.status) ? `<button data-a="start" data-id="${esc(id)}">Zacznij</button>` : g.status === 'playing' ? `<button data-a="fin" data-id="${esc(id)}">Ukończona</button>` : '';
     return `<div class="box" tabindex="0" data-open="${esc(id)}" style="--c:${col(g.platform)}">${cover(g)}<div class="in">
       <h4>${g.priority ? '<span class="star" title="Priorytet">★</span> ' : ''}${esc(g.title)}</h4>
-      <div class="meta"><span>${esc(g.platform)}</span><span>${esc(g.format || '')}</span>${g.rating ? `<span>ocena ${esc(g.rating)}/10</span>` : ''}${g.hours ? `<span>${esc(g.hours)} h</span>` : ''}</div>
+      <div class="meta"><span>${esc(g.platform)}</span><span>${esc(g.format || '')}${g.familyOwner ? ' · ' + esc(g.familyOwner) : ''}</span>${g.rating ? `<span>ocena ${esc(g.rating)}/10</span>` : ''}${g.hours ? `<span>${esc(g.hours)} h</span>` : ''}</div>
       <div class="meta"><span class="chip">${ST[g.status] || ''}</span>${g.started ? `<span>start ${fmt(g.started)}</span>` : ''}${g.finished ? `<span>koniec ${fmt(g.finished)}</span>` : ''}${d != null ? `<span>${d} dni</span>` : ''}</div>
       ${act ? `<div class="acts">${act}</div>` : ''}</div></div>`;
   }).join('') : `<div class="empty">${all.length ? 'Brak gier dla tych filtrów.' : 'Półka jest pusta. Dodaj grę przyciskiem „+ Dodaj grę”, zaimportuj bibliotekę Steam albo wczytaj kopię zapasową w ustawieniach.'}</div>`;
@@ -169,7 +169,7 @@ async function steamImport() {
   const sm = Store.steam;
   if (!sm.workerUrl || !sm.token) { settings(); toast('Najpierw wpisz adres Workera i token'); return; }
   openDlg(`<h2>Import ze Steam</h2><p>Pobieram listę gier…</p>`);
-  let games;
+  let games, fam;
   try {
     let url = sm.workerUrl;
     if (!/^https?:\/\//i.test(url)) { url = 'https://' + url; Store.setSteam({ workerUrl: url }); }
@@ -177,7 +177,7 @@ async function steamImport() {
     const j = await r.json().catch(() => null);
     if (!j) throw new Error('Pod adresem ' + url + ' nie odpowiada Worker z kodu Półki gier (błąd ' + r.status + '). Sprawdź adres w Ustawieniach i czy wkleiłeś kod Workera i kliknąłeś Deploy.');
     if (!r.ok) throw new Error(j.error || 'Błąd ' + r.status);
-    games = j.games || [];
+    games = j.games || []; fam = Array.isArray(j.family) ? j.family : [];
   } catch (e) {
     openDlg(`<h2>Import ze Steam</h2><p>Nie udało się pobrać biblioteki: ${esc(e instanceof TypeError ? 'Worker nie odpowiada albo odpowiada bez zgody dla tej strony (CORS). Otwórz adres Workera w nowej karcie: powinien pokazać {"error":"Zły token aplikacji"}. Jeśli widzisz „Hello World!” albo stronę błędu Cloudflare, wklej ponownie kod Workera i kliknij Deploy.' : e.message)}</p><div class="dbtn"><span></span><button id="x">Zamknij</button></div>`);
     $('x').onclick = closeDlg; return;
@@ -185,39 +185,65 @@ async function steamImport() {
   const all = Store.list();
   const byApp = new Map(all.filter(([, g]) => g.steamAppId).map(([id, g]) => [String(g.steamAppId), id]));
   const byTitle = new Map(all.filter(([, g]) => g.platform === 'PC' && !g.steamAppId).map(([id, g]) => [norm(g.title), id]));
-  const upd = [], fresh = [];
+  const upd = [], fresh = [], mine = new Set();
   for (const s of games) {
     if (!s || !s.name) continue;
+    mine.add(String(s.appid));
     const id = byApp.get(String(s.appid)) || byTitle.get(norm(s.name));
     const h = Math.round(s.minutes / 6) / 10;
     if (id) {
-      const g = Store.get(id);
-      if (String(g.steamAppId) !== String(s.appid) || h > (g.hours || 0)) upd.push([id, { ...g, steamAppId: s.appid, hours: Math.max(h, g.hours || 0) || null }]);
+      const g = Store.get(id), fromFam = g.format === 'Rodzina Steam';
+      if (fromFam || String(g.steamAppId) !== String(s.appid) || h > (g.hours || 0)) {
+        const n = { ...g, steamAppId: s.appid, hours: Math.max(h, g.hours || 0) || null };
+        if (fromFam) { n.format = 'Cyfrowa'; delete n.familyOwner; }
+        upd.push([id, n]);
+      }
     } else fresh.push({ ...s, h });
   }
   fresh.sort((a, b) => b.minutes - a.minutes || a.name.localeCompare(b.name, 'pl'));
-  openDlg(`<h2>Import ze Steam</h2>
-    <p>Na Steam masz <b>${games.length}</b> gier. ${upd.length ? `Na półce zaktualizuję <b>${upd.length}</b> (godziny i okładki). ` : ''}${fresh.length ? `Nowe gry: <b>${fresh.length}</b>, zaznacz, które dodać.` : 'Nie ma nowych gier.'}</p>
-    ${fresh.length ? `<div class="acts"><button id="iAll">Zaznacz wszystkie</button><button id="iNone">Odznacz</button><button id="iPlayed">Tylko grane</button></div>
-    <div class="imp" id="iList">${fresh.map((s, i) => `<label><input type="checkbox" data-i="${i}" checked><span class="t">${esc(s.name)}</span><span class="h">${s.minutes ? esc(s.h) + ' h' : 'nie grane'}</span></label>`).join('')}</div>
-    <div class="f" style="margin-top:12px"><label>Status nowych gier<select id="iSt">${Object.entries(ST).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label></div>` : ''}
-    <div class="dbtn"><button id="iCancel">Anuluj</button><button class="pri" id="iGo">${fresh.length ? 'Importuj' : 'Zapisz zmiany'}</button></div>`);
-  const boxes = () => [...$('dlg').querySelectorAll('#iList input')];
-  const label = () => { const n = boxes().filter(b => b.checked).length; $('iGo').textContent = fresh.length ? `Importuj ${n} ${plural(n)}` : 'Zapisz zmiany'; };
-  if (fresh.length) {
-    $('iAll').onclick = () => { boxes().forEach(b => b.checked = true); label(); };
-    $('iNone').onclick = () => { boxes().forEach(b => b.checked = false); label(); };
-    $('iPlayed').onclick = () => { boxes().forEach(b => b.checked = fresh[b.dataset.i].minutes > 0); label(); };
-    $('iList').addEventListener('change', label); label();
+  // Gry rodziny, których nie masz i których nie ma jeszcze na półce
+  const famMap = new Map();
+  for (const m of fam) for (const s of m.games || []) {
+    const k = String(s.appid);
+    if (!s.name || mine.has(k) || byApp.has(k) || byTitle.has(norm(s.name))) continue;
+    if (!famMap.has(k)) famMap.set(k, { appid: s.appid, name: s.name, owners: [] });
+    famMap.get(k).owners.push(m.name);
   }
+  const famNew = [...famMap.values()].sort((a, b) => a.name.localeCompare(b.name, 'pl'));
+  const famErr = fam.filter(m => m.error);
+  const rows = (arr, kind, checked, extra) => arr.map((s, i) => `<label><input type="checkbox" data-k="${kind}" data-i="${i}" ${checked ? 'checked' : ''}><span class="t">${esc(s.name)}</span><span class="h">${esc(extra(s))}</span></label>`).join('');
+  openDlg(`<h2>Import ze Steam</h2>
+    <p>Na Steam masz <b>${games.length}</b> gier. ${upd.length ? `Na półce zaktualizuję <b>${upd.length}</b> (godziny i okładki). ` : ''}${fresh.length ? `Twoje nowe gry: <b>${fresh.length}</b>.` : 'Nie masz nowych gier.'}</p>
+    ${fresh.length ? `<div class="acts"><button data-s="own:all">Zaznacz wszystkie</button><button data-s="own:none">Odznacz</button><button data-s="own:played">Tylko grane</button></div>
+    <div class="imp">${rows(fresh, 'own', true, s => s.minutes ? s.h + ' h' : 'nie grane')}</div>` : ''}
+    ${fam.length ? `<h3>Z rodziny Steam</h3>
+    <p class="mut">${famNew.length ? `Gry rodziny, których nie masz: <b>${famNew.length}</b>. Zaznacz te, które chcesz mieć na półce.` : 'Brak nowych gier z rodziny.'}</p>
+    ${famErr.length ? `<p class="mut" style="font-size:14px">Nie udało się pobrać: ${famErr.map(m => esc(m.name) + ' (' + esc(m.error) + ')').join(', ')}.</p>` : ''}
+    ${famNew.length ? `<div class="acts"><button data-s="fam:all">Zaznacz wszystkie</button><button data-s="fam:none">Odznacz</button></div>
+    <div class="imp">${rows(famNew, 'fam', false, s => s.owners.join(', '))}</div>` : ''}` : ''}
+    ${fresh.length || famNew.length ? `<div class="f" style="margin-top:12px"><label>Status nowych gier<select id="iSt">${Object.entries(ST).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label></div>` : ''}
+    <div class="dbtn"><button id="iCancel">Anuluj</button><button class="pri" id="iGo">Zapisz</button></div>`);
+  const boxes = k => [...$('dlg').querySelectorAll(`.imp input[data-k="${k}"]`)];
+  const label = () => { const n = [...boxes('own'), ...boxes('fam')].filter(b => b.checked).length; $('iGo').textContent = n ? `Importuj ${n} ${plural(n)}` : upd.length ? 'Zapisz zmiany' : 'Zamknij'; };
+  $('dlg').addEventListener('change', label);
+  $('dlg').querySelectorAll('[data-s]').forEach(b => b.onclick = () => {
+    const [k, mode] = b.dataset.s.split(':');
+    boxes(k).forEach(x => x.checked = mode === 'all' || (mode === 'played' && fresh[x.dataset.i].minutes > 0));
+    label();
+  });
+  label();
   $('iCancel').onclick = closeDlg;
   $('iGo').onclick = () => {
-    const status = fresh.length ? $('iSt').value : 'backlog';
-    const add = boxes().filter(b => b.checked).map(b => fresh[b.dataset.i]).map(s => [Store.newId() + s.appid, {
+    const status = $('iSt') ? $('iSt').value : 'backlog';
+    const add = boxes('own').filter(b => b.checked).map(b => fresh[b.dataset.i]).map(s => [Store.newId() + s.appid, {
       title: s.name, platform: 'PC', format: 'Cyfrowa', status, steamAppId: s.appid, hours: s.h || null, added: today(), source: 'steam',
     }]);
-    if (upd.length || add.length) Store.putMany([...upd, ...add]);
-    closeDlg(); toast(`Dodano ${add.length}, zaktualizowano ${upd.length}`);
+    const addF = boxes('fam').filter(b => b.checked).map(b => famNew[b.dataset.i]).map(s => [Store.newId() + s.appid, {
+      title: s.name, platform: 'PC', format: 'Rodzina Steam', familyOwner: s.owners.join(', '), status, steamAppId: s.appid, added: today(), source: 'steam-family',
+    }]);
+    if (upd.length || add.length || addF.length) Store.putMany([...upd, ...add, ...addF]);
+    closeDlg();
+    if (upd.length || add.length || addF.length) toast(`Dodano ${add.length + addF.length}, zaktualizowano ${upd.length}`);
   };
 }
 

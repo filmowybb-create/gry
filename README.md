@@ -42,6 +42,15 @@ Steam nie pozwala stronom pytać swojego API bezpośrednio, a klucza API nie wol
 4. W aplikacji: **⚙ Ustawienia → Steam** wpisz adres Workera i ten sam `APP_TOKEN`. Ustawienia zapiszą się na Dysku, więc na telefonie nie trzeba ich wpisywać drugi raz.
 5. Kliknij **Steam** na górnym pasku. Zobaczysz nowe gry z godzinami. Zaznacz, które dodać („Tylko grane” wybiera gry z czasem gry), i wybierz ich status. Gry, które już masz na półce jako PC, dostaną aktualne godziny i okładki.
 
+### Gry z rodziny Steam (opcjonalnie)
+
+W Workerze dodaj zmienną `FAMILY` (typ **Text**): adresy profili członków rodziny albo ich SteamID, oddzielone przecinkami, np.
+`https://steamcommunity.com/id/NAZWA/, 76561199365763969`. Kliknij **Deploy**.
+
+Przy imporcie pojawi się osobna lista „Z rodziny Steam” z grami, których nie masz – domyślnie nic nie jest zaznaczone. Dodane gry mają format „Rodzina Steam” i podpis, czyje są. Jeśli kupisz taką grę, następny import zmieni jej format na „Cyfrowa”.
+
+Każdy członek rodziny musi mieć w ustawieniach prywatności Steam **Szczegóły gier** na „Publiczne”. Jeśli ktoś ma je ukryte, import pokaże to przy jego nazwie.
+
 Import możesz powtarzać kiedy chcesz – nie robi duplikatów, a nowe zakupy pojawią się na liście.
 
 > Jeśli Worker zwraca błąd o braku listy gier, sprawdź `STEAM_ID`, a w ustawieniach prywatności Steam ustaw **Szczegóły gier** na „Publiczne”.
