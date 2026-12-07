@@ -134,7 +134,7 @@ function settings() {
     <div class="acts"><button id="bExp">Pobierz kopię (JSON)</button><label class="mut" style="display:flex;align-items:center;gap:8px">Wczytaj z pliku <input type="file" id="bImp" accept=".json,application/json"></label></div>
     <p class="mut" style="font-size:14px">Wczytasz tu też kopię skopiowaną z wersji testowej w Claude.</p>
     <div class="dbtn"><span></span><span><button class="pri" id="sClose">Gotowe</button></span></div>`);
-  const saveSteam = () => { let u = $('wUrl').value.trim().replace(/\/+$/, ''); if (u && !/^https?:\/\//i.test(u)) u = 'https://' + u; $('wUrl').value = u, t = $('wTok').value.trim(); if (u !== sm.workerUrl || t !== sm.token) Store.setSteam({ workerUrl: u, token: t }); };
+  const saveSteam = () => { let u = $('wUrl').value.trim().replace(/\/+$/, ''); if (u && !/^https?:\/\//i.test(u)) u = 'https://' + u; $('wUrl').value = u; const t = $('wTok').value.trim(); if (u !== sm.workerUrl || t !== sm.token) Store.setSteam({ workerUrl: u, token: t }); };
   $('sClose').onclick = () => { saveSteam(); closeDlg(); };
   $('wUrl').onchange = saveSteam; $('wTok').onchange = saveSteam;
   if ($('sCid')) $('sCid').onchange = e => { Store.setSettings({ clientId: e.target.value.trim() }); G.preload(); };
