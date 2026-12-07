@@ -55,9 +55,20 @@ function toast(m, undo) {
 $('tUndo').onclick = () => { if (undoFn) undoFn(); undoFn = null; $('toast').classList.remove('on'); };
 
 /* Zapis jednej gry; zmiana statusu trafia do dziennika. */
-function saveGame(id, n, old) {
-  if ((old && old.status !== n.status) || (!old && n.status !== 'backlog')) n.log = [...((old && old.log) || []), { d: today(), s: n.status }].slice(-40);
+function saveGame(id, n, old, msg) {
+  const changed = old ? old.status !== n.status : n.status !== 'backlog';
+  if (changed) {
+    const log = [...((old && old.log) || [])].map(e => ({ ...e }));
+    const last = log[log.length - 1], from = old ? old.status : '';
+    if (last && last.d === today() && last.from && last.from === n.status) log.pop();       // kliknięcie i powrót tego samego dnia – bez śladu
+    else if (last && last.d === today() && last.from !== undefined) last.s = n.status;       // kilka zmian jednego dnia – zostaje ostatnia
+    else log.push({ d: today(), s: n.status, from });
+    n.log = log.slice(-40);
+    if (!n.log.length) delete n.log;
+  }
   Store.put(id, n);
+  if (old && changed) toast(msg || `${n.title}: ${ST[old.status] || old.status} → ${ST[n.status] || n.status}`, () => Store.put(id, old));
+  else if (msg) toast(msg);
 }
 
 /* ---------- Play Next: kolejka kilku następnych gier ---------- */
@@ -215,13 +226,39 @@ const EV = {
 };
 function events() {
   const out = [], seen = new Set();
-  const add = (d, id, g, k) => { if (!d || !EV[k]) return; const key = id + d + k; if (seen.has(key)) return; seen.add(key); out.push({ d, id, g, k }); };
+  const add = (d, id, g, k, src) => { if (!d || !EV[k]) return; const key = id + d + k; if (seen.has(key)) return; seen.add(key); out.push({ d, id, g, k, src }); };
   for (const [id, g] of Store.list()) {
-    add(g.started, id, g, 'start');
-    if (g.finished && ENDED.includes(g.status)) add(g.finished, id, g, g.status);
-    for (const e of g.log || []) add(e.d, id, g, e.s === 'playing' ? 'start' : e.s);
+    add(g.started, id, g, 'start', 'started');
+    if (g.finished && ENDED.includes(g.status)) add(g.finished, id, g, g.status, 'finished');
+    (g.log || []).forEach((e, i) => add(e.d, id, g, e.s === 'playing' ? 'start' : e.s, 'log:' + i));
   }
   return out.sort((a, b) => b.d.localeCompare(a.d) || a.g.title.localeCompare(b.g.title, 'pl'));
+}
+/* Edycja wpisu dziennika: zmiana daty albo usunięcie. */
+function editEvent(id, src, k, d) {
+  const g = Store.get(id); if (!g) return;
+  const [label] = EV[k] || [k];
+  openDlg(`<h2>Wpis w dzienniku</h2>
+    <p><b>${esc(g.title)}</b> – ${esc(label)}</p>
+    <div class="f"><label>Data<input type="date" id="evD" value="${esc(d)}"></label></div>
+    <p class="mut" style="font-size:13px">${src === 'started' ? 'To data rozpoczęcia gry – zmiana zmieni ją też w edycji gry.' : src === 'finished' ? 'To data zakończenia gry – zmiana zmieni ją też w edycji gry.' : 'Ten wpis powstał przy zmianie statusu. Usunięcie nie zmienia obecnego statusu gry.'}</p>
+    <div class="dbtn"><span><button id="evDel">Usuń wpis</button><button class="ghost" id="evOpen">Otwórz grę</button></span>
+    <span><button id="evX">Anuluj</button><button class="pri" id="evSave">Zapisz</button></span></div>`);
+  const sameLog = e => (k === 'start' ? e.s === 'playing' : e.s === k) && e.d === d;
+  const apply = nd => {
+    const old = Store.get(id), n = { ...old, log: (old.log || []).map(e => ({ ...e })) };
+    if (src === 'started') { n.started = nd; if (nd) n.log.forEach(e => { if (sameLog(e)) e.d = nd; }); }
+    else if (src === 'finished') { n.finished = nd; if (nd) n.log.forEach(e => { if (sameLog(e)) e.d = nd; }); }
+    else { const i = +src.split(':')[1]; if (nd) n.log[i].d = nd; else n.log.splice(i, 1); }
+    if (!nd) n.log = n.log.filter(e => !sameLog(e));
+    if (!n.log.length) delete n.log;
+    Store.put(id, n); closeDlg();
+    toast(nd ? 'Zmieniono datę wpisu' : 'Usunięto wpis z dziennika', () => Store.put(id, old));
+  };
+  $('evX').onclick = closeDlg;
+  $('evOpen').onclick = () => gameForm(id);
+  $('evSave').onclick = () => { const v = $('evD').value; if (!v) { toast('Wybierz datę albo usuń wpis'); return; } apply(v); };
+  $('evDel').onclick = () => apply('');
 }
 function yearOptions(sel, years, withAll) {
   const cur = sel.value || String(new Date().getFullYear());
@@ -249,7 +286,7 @@ function renderJournal() {
     if (m !== curM) { html += (curM ? '</div>' : '') + `<div class="month"><h3>${MONTHS[+m.slice(5) - 1]} ${m.slice(0, 4)}</h3>`; curM = m; }
     const g = e.g, dur = e.k !== 'start' && g.started && g.started <= e.d ? days(g.started, e.d) : null;
     const [label, sc] = EV[e.k];
-    html += `<div class="ev" data-open="${esc(e.id)}"><span class="day">${+e.d.slice(8)}</span><div class="cv">${thumb(g)}</div>
+    html += `<div class="ev" tabindex="0" data-ev="${esc(e.id)}" data-src="${esc(e.src)}" data-k="${esc(e.k)}" data-d="${esc(e.d)}"><span class="day">${+e.d.slice(8)}</span><div class="cv">${thumb(g)}</div>
       <div><b>${esc(g.title)}</b><small>${esc(PF_SHORT[g.platform] || g.platform)}${dur != null ? ' · po ' + dur + ' dniach' : ''}${g.hours && e.k !== 'start' ? ' · ' + esc(g.hours) + ' h' : ''}</small></div>
       <span class="what">${stLabel(sc, label)}</span></div>`;
   }
@@ -962,7 +999,7 @@ document.body.addEventListener('click', e => {
     if (b.dataset.a === 'up' || b.dataset.a === 'down') { moveNext(id, b.dataset.a === 'up' ? -1 : 1); return; }
     if (b.dataset.a === 'unq') { removeNext(id); toast('Usunięto z Play Next'); return; }
     if (b.dataset.a === 'start') { g.status = 'playing'; g.started = today(); g.finished = ''; const wasQ = g.next; delete g.next; saveGame(id, g, old); if (wasQ) { const q = queue().map(([x]) => x); if (q.length) renumber(q); } }
-    else if (b.dataset.a === 'fin') { g.status = 'completed'; g.finished = today(); if (!g.started) g.started = today(); saveGame(id, g, old); toast('Gratulacje! „' + g.title + '” ukończona'); }
+    else if (b.dataset.a === 'fin') { g.status = 'completed'; g.finished = today(); if (!g.started) g.started = today(); saveGame(id, g, old, 'Gratulacje! „' + g.title + '” ukończona'); }
     else if (b.dataset.a === 'shelve') { g.status = 'shelved'; saveGame(id, g, old); }
     else if (b.dataset.a === 'drop') { g.status = 'abandoned'; g.finished = today(); saveGame(id, g, old); }
     else gameForm(id);
@@ -970,12 +1007,13 @@ document.body.addEventListener('click', e => {
   }
   const f = e.target.closest('[data-f]'); if (f) { filter = f.dataset.f; shown = PAGE; render(); return; }
   const j = e.target.closest('[data-j]'); if (j) { jFilter = j.dataset.j; render(); return; }
+  const ev = e.target.closest('[data-ev]'); if (ev) { editEvent(ev.dataset.ev, ev.dataset.src, ev.dataset.k, ev.dataset.d); return; }
   if (e.target.id === 'moreBtn') { shown += PAGE; render(); return; }
   const o = e.target.closest('[data-open]');
   if (o) { if (selecting && o.closest('#grid')) toggleSel(o.dataset.open, o); else gameForm(o.dataset.open); }
 });
 document.body.addEventListener('keydown', e => {
-  const o = e.target.closest && e.target.closest('[data-open]');
+  const o = e.target.closest && e.target.closest('[data-open],[data-ev]');
   if (o && e.target === o && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); o.click(); }
 });
 ['q', 'pf', 'sf', 'sort'].forEach(i => $(i).addEventListener('input', () => { shown = PAGE; render(); }));
