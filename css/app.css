@@ -219,3 +219,11 @@ code{background:var(--bg);padding:1px 6px;border-radius:6px;overflow-wrap:anywhe
 .addst{display:flex;gap:6px;margin-top:8px}
 .addst input{flex:1;min-height:36px}
 .addst button{min-height:36px}
+
+/* Play Next */
+.nx{flex-basis:min(340px,86vw);gap:10px}
+.nx .num{flex:none;width:24px;height:24px;border-radius:50%;background:var(--ink);color:var(--bg);font-weight:800;font-size:13px;display:grid;place-items:center;align-self:flex-start}
+.nx .th{flex-basis:84px;height:50px}
+.nx .acts{flex-wrap:nowrap}
+.nx .acts button[data-a=up],.nx .acts button[data-a=down],.nx .acts button[data-a=unq]{padding:0 9px}
+.qb{font-size:11px;font-weight:800;color:var(--s-playing);vertical-align:1px}

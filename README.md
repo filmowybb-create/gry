@@ -6,6 +6,7 @@ Twoja prywatna aplikacja do kolekcji gier i backlogu. Działa na Windows i Andro
 
 - **Trzy widoki:** Półka, Dziennik i Statystyki (na telefonie przełączasz je paskiem na dole).
 - **Półka** w widoku siatki okładek albo zwartej listy; „Teraz gram” na górze z szybkimi przyciskami Completed / Shelved / Abandoned.
+- **Play Next:** kolejka kilku następnych gier z backlogu (najlepiej 4–5). Dodajesz grę w edycji („W kolejce Play Next”) albo masowo („Zaznacz” → „Do Play Next”). Kolejność zmieniasz strzałkami, „Zacznij” przenosi grę do Playing i zdejmuje ją z kolejki.
 - **Masowa zmiana:** „Zaznacz” → klikasz gry (albo „Zaznacz widoczne” dla całego filtra) → „Zmień status na…” lub „Usuń”. Każdą masową zmianę można cofnąć.
 - **Dziennik:** co rozpocząłeś i zakończyłeś, miesiąc po miesiącu, z filtrem roku i rodzaju wpisów. Powstaje z dat rozpoczęcia i zakończenia oraz z każdej zmiany statusu w aplikacji (masowe zmiany i importy nie zaśmiecają dziennika).
 - **Statystyki:** gry na półce, rozpoczęte i ukończone w roku, ukończenia miesiąc po miesiącu, statusy, platformy, sklepy, najdłużej grane i backlog przeliczony na godziny HowLongToBeat z listą najkrótszych gier.

@@ -39,6 +39,11 @@
         <div class="now" id="now"></div>
       </div>
 
+      <div class="band now-band" id="nextBand" hidden>
+        <div class="head"><h2>Play Next</h2><span class="mut" id="nextInfo" style="font-size:13px"></span></div>
+        <div class="now" id="next"></div>
+      </div>
+
       <div class="band">
         <div class="tabs" id="tabs" role="group" aria-label="Status"></div>
         <div class="tools">
@@ -98,6 +103,7 @@
     <button class="ghost" id="selAll">Zaznacz widoczne</button>
     <button class="ghost" id="selNone">Wyczyść</button>
     <select id="selSt" aria-label="Zmień status"><option value="">Zmień status na…</option></select>
+    <button class="ghost" id="selNext">Do Play Next</button>
     <button class="ghost" id="selDel">Usuń</button>
     <button class="pri" id="selDone">Gotowe</button>
   </div>
