@@ -345,11 +345,15 @@ function ggPreview(rows) {
   plan.forEach(x => (x.stores.length ? x.stores : ['Inne']).forEach(s => storeCount[s] = (storeCount[s] || 0) + 1));
   const tagged = plan.filter(x => ggStatus(x.r.tags || [])).length;
   openDlg(`<h2>Import z GG.deals</h2>
-    <p>W kolekcji jest <b>${plan.length}</b> gier (bez DLC). Na półce jest już <b>${plan.filter(x => x.id).length}</b> z nich (dopiszę sklepy i statusy z GG.deals). ${tagged ? `<b>${tagged}</b> ma Twój tag statusu.` : ''}</p>
+    <p>W kolekcji jest <b>${plan.length}</b> gier (bez DLC). Na półce jest już <b>${plan.filter(x => x.id).length}</b> z nich (dopiszę sklepy, czas gry i oceny). ${tagged ? `<b>${tagged}</b> ma Twój tag statusu.` : ''}</p>
     <h3>Ze sklepów</h3>
     <div class="imp" id="ggS">${Object.entries(storeCount).sort((a, b) => b[1] - a[1]).map(([s, n]) => `<label><input type="checkbox" data-s="${esc(s)}" checked><span class="t">${esc(s)}</span><span class="h">${n}</span></label>`).join('')}</div>
     <div class="f" style="margin-top:12px"><label class="ck w"><input type="checkbox" id="ggOnlyTag"> Dodaj tylko gry z tagiem statusu (reszta pominięta)</label>
-    <label class="w">Status gier bez tagu<select id="ggSt">${Object.entries(ST).map(([k, l]) => `<option value="${k}">${l} – ${ST_HINT[k]}</option>`).join('')}</select></label></div>
+    <label class="w">Statusy gier, które już są na półce<select id="ggOver">
+      <option value="never">Nie zmieniaj – zostaw moje statusy</option>
+      <option value="backlog">Zmień tylko gry w Backlogu</option>
+      <option value="always">Nadpisz statusami z GG.deals</option></select></label>
+    <label class="w">Status nowych gier bez tagu<select id="ggSt">${Object.entries(ST).map(([k, l]) => `<option value="${k}">${l} – ${ST_HINT[k]}</option>`).join('')}</select></label></div>
     <div class="dbtn"><button id="ggX">Anuluj</button><button class="pri" id="ggGo">Importuj</button></div>`);
   const sel = () => {
     const on = new Set([...$('dlg').querySelectorAll('#ggS input')].filter(b => b.checked).map(b => b.dataset.s));
@@ -357,10 +361,13 @@ function ggPreview(rows) {
     return plan.filter(x => (x.stores.length ? x.stores : ['Inne']).some(s => on.has(s)) && (x.id || !only || ggStatus(x.r.tags || [])));
   };
   const label = () => { const s = sel(), n = s.filter(x => !x.id).length, u = s.length - n; $('ggGo').textContent = `Dodaj ${n}, zaktualizuj ${u}`; };
+  $('ggOver').value = Store.settings.ggOverwrite || 'never';
+  $('ggOver').onchange = e => Store.setSettings({ ggOverwrite: e.target.value });
   $('dlg').addEventListener('change', label); label();
   $('ggX').onclick = closeDlg;
   $('ggGo').onclick = () => {
     const def = $('ggSt').value, out = [];
+    // odczyt przed zamknięciem okna
     for (const { r, stores, id } of sel()) {
       const st = ggStatus(r.tags || []);
       const extra = (r.tags || []).filter(t => !ggStatus([t]));
@@ -371,7 +378,8 @@ function ggPreview(rows) {
       if (id) {
         const g = Store.get(id);
         const n = { ...g, ggId: r.ggId, stores: [...new Set([...(g.stores || []), ...stores])] };
-        if (st) n.status = st;
+        const over = $('ggOver').value;
+        if (st && st !== g.status && (over === 'always' || (over === 'backlog' && g.status === 'backlog'))) n.status = st;
         if (!n.rating && rating) n.rating = rating;
         if (!n.cover && cov) n.cover = cov;
         if (extra.length) n.ggTags = extra;
