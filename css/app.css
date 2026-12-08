@@ -268,3 +268,15 @@ body.selmode main{padding-bottom:90px}
   #selSt{order:6;flex:1 1 0}#selNext{order:7}#selDel{order:8}
   body.selmode main{padding-bottom:130px}
 }
+
+/* ukończone: klikalne słupki i lista gier */
+button.col{border:0;background:transparent;padding:0;min-height:0;font:inherit;font-size:12px;color:var(--mut);cursor:pointer;border-radius:8px}
+button.col:disabled{cursor:default;opacity:1}
+button.col:not(:disabled):hover .bar-y{filter:brightness(1.15)}
+.year.has-sel button.col:not(.on) .bar-y{opacity:.35}
+button.col.on span{color:var(--ink);font-weight:700}
+.dlist{margin-top:16px}
+.dl-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding-bottom:8px;border-bottom:1px solid var(--line);margin-bottom:4px;font-size:14px}
+.dl-head .mut{font-size:13px}
+.dl-head button{min-height:32px;font-size:13px}
+.ev .day small{display:block;font-size:11px;font-weight:500;color:var(--mut);line-height:1}

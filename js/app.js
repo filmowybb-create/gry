@@ -40,7 +40,7 @@ const PF_SHORT = { 'PC': 'PC', 'Xbox Series X': 'Xbox', 'Nintendo Switch 2': 'Sw
 
 let filter = 'all', shown = PAGE, lastDel = null, tTimer, undoFn = null;
 let curView = 'polka', selecting = false, curList = [];
-const jOn = new Set(['start', 'end', 'change']); let jSt = '';
+const jOn = new Set(['start', 'end', 'change']); let jSt = '', sMonth = null;
 const selected = new Set();
 let viewMode = 'grid';
 try { viewMode = localStorage.getItem('gry-view') || 'grid'; } catch (_) { }
@@ -327,7 +327,15 @@ function renderStats() {
   const m = Array(12).fill(0); done.forEach(([, g]) => m[+g.finished.slice(5, 7) - 1]++);
   const mx = Math.max(1, ...m);
   $('mTitle').textContent = `Ukończone w ${yr}: ${done.length}`;
-  $('year').innerHTML = m.map((v, i) => `<div class="col"><b>${v || ''}</b><div class="bar-y" style="height:${v / mx * 100}%"></div><span>${MON[i]}</span></div>`).join('');
+  if (sMonth != null && !m[sMonth]) sMonth = null;
+  $('year').classList.toggle('has-sel', sMonth != null);
+  $('year').innerHTML = m.map((v, i) => `<button type="button" class="col${sMonth === i ? ' on' : ''}" data-m="${i}" ${v ? '' : 'disabled'} aria-pressed="${sMonth === i}" title="${v ? 'Pokaż gry ukończone w tym miesiącu' : ''}"><b>${v || ''}</b><div class="bar-y" style="height:${v / mx * 100}%"></div><span>${MON[i]}</span></button>`).join('');
+  const MONTHS_FULL = ['styczniu', 'lutym', 'marcu', 'kwietniu', 'maju', 'czerwcu', 'lipcu', 'sierpniu', 'wrześniu', 'październiku', 'listopadzie', 'grudniu'];
+  const shown = done.filter(([, g]) => sMonth == null || +g.finished.slice(5, 7) - 1 === sMonth).sort((a, b) => b[1].finished.localeCompare(a[1].finished));
+  $('doneList').innerHTML = !done.length ? '' : `<div class="dl-head"><b>${sMonth == null ? 'Wszystkie ukończone w ' + yr : 'Ukończone w ' + MONTHS_FULL[sMonth] + ' ' + yr} (${shown.length})</b>${sMonth != null ? '<button type="button" class="ghost" id="dlAll">Pokaż cały rok</button>' : '<span class="mut">Kliknij słupek, żeby zobaczyć jeden miesiąc</span>'}</div>`
+    + shown.map(([id, g]) => `<div class="ev" tabindex="0" data-open="${esc(id)}"><span class="day">${+g.finished.slice(8)}<small>${MON[+g.finished.slice(5, 7) - 1]}</small></span><div class="cv">${thumb(g)}</div>
+      <div><b>${esc(g.title)}</b><small>${esc(PF_SHORT[g.platform] || g.platform)}${g.started ? ' · po ' + days(g.started, g.finished) + ' dniach' : ''}${g.hours ? ' · ' + esc(g.hours) + ' h' : ''}</small></div>
+      <span class="what">${stLabel(g.status)}</span></div>`).join('');
 
   const sc = Object.keys(ST).map(s => [s, all.filter(([, g]) => g.status === s).length]).filter(x => x[1]);
   const tot = Math.max(1, all.length);
@@ -1021,6 +1029,8 @@ document.body.addEventListener('click', e => {
   }
   const f = e.target.closest('[data-f]'); if (f) { filter = f.dataset.f; shown = PAGE; render(); return; }
   const j = e.target.closest('[data-j]'); if (j) { const a = j.dataset.j; jOn.has(a) ? jOn.delete(a) : jOn.add(a); if (!jOn.size) jOn.add(a); render(); return; }
+  const mb = e.target.closest('[data-m]'); if (mb) { const i = +mb.dataset.m; sMonth = sMonth === i ? null : i; render(); return; }
+  if (e.target.id === 'dlAll') { sMonth = null; render(); return; }
   const ev = e.target.closest('[data-ev]'); if (ev) { editEvent(ev.dataset.ev, ev.dataset.src, ev.dataset.k, ev.dataset.d); return; }
   if (e.target.id === 'moreBtn') { shown += PAGE; render(); return; }
   const o = e.target.closest('[data-open]');
@@ -1031,7 +1041,8 @@ document.body.addEventListener('keydown', e => {
   if (o && e.target === o && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); o.click(); }
 });
 ['q', 'pf', 'sf', 'sort'].forEach(i => $(i).addEventListener('input', () => { shown = PAGE; render(); }));
-['jYear', 'sYear'].forEach(i => $(i).addEventListener('input', render));
+$('jYear').addEventListener('input', render);
+$('sYear').addEventListener('input', () => { sMonth = null; render(); });
 $('fBtn').onclick = () => { const t = document.querySelector('.tools'), o = !t.classList.contains('open'); t.classList.toggle('open', o); $('fBtn').setAttribute('aria-expanded', o); };
 const setView = v => { viewMode = v; try { localStorage.setItem('gry-view', v); } catch (_) { } render(); };
 $('vGrid').onclick = () => setView('grid'); $('vList').onclick = () => setView('list');
