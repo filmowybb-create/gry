@@ -289,3 +289,9 @@ button.col.on span{color:var(--ink);font-weight:700}
 .mgh{display:flex;gap:10px;align-items:center;cursor:pointer;padding:0!important;border:0!important}
 .mgr{display:flex;gap:10px;align-items:center;font-size:13px;color:var(--mut);padding:3px 0 3px 30px!important;border:0!important;cursor:pointer}
 .mgr input{width:16px;height:16px}
+
+/* listy */
+.listbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px;padding:8px 12px;border-radius:12px;background:var(--soft);font-size:14px}
+.listbar span{flex:1}
+.listbar button{min-height:32px;font-size:13px}
+@media(max-width:640px){#selList{order:6;flex:1 1 0}}

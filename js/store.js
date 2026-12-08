@@ -11,6 +11,7 @@ const Store = (() => {
   let state = {
     games: {},                                   // id → gra (usunięte: {deleted:true, updated})
     steam: { workerUrl: '', token: '', updated: 0 }, // synchronizowane między urządzeniami
+    lists: {},                                   // id → {name, updated} (usunięte: {deleted:true, updated})
     settings: { ...DEF },                        // tylko to urządzenie
     local: { driveFileId: '', lastSync: 0, dirty: false },
   };
@@ -22,6 +23,7 @@ const Store = (() => {
       if (s) {
         state.games = s.games || {};
         state.steam = { ...state.steam, ...(s.steam || {}) };
+        state.lists = s.lists || {};
         state.settings = { ...DEF, ...(s.settings || {}) };
         state.local = { ...state.local, ...(s.local || {}) };
       }
@@ -41,12 +43,16 @@ const Store = (() => {
   function setSteam(o) { state.steam = { ...state.steam, ...o, updated: Date.now() }; changed(); }
 
   // Dawne statusy → nowe (dane zapisane przed zmianą listy statusów)
-  const OLD = { done: 'completed', dropped: 'abandoned', wishlist: 'backlog' };
+  const OLD = { done: 'completed', dropped: 'abandoned', wishlist: 'backlog', played: 'backlog', notplayed: 'backlog' };
   const fix = g => (g && OLD[g.status] ? { ...g, status: OLD[g.status] } : g);
   const list = () => Object.entries(state.games).filter(([, g]) => g && !g.deleted && g.title).map(([id, g]) => [id, fix(g)]);
   const get = id => { const g = state.games[id]; return g && !g.deleted ? fix(g) : null; };
 
-  const exportData = () => ({ v: 1, games: state.games, steam: state.steam });
+  const exportData = () => ({ v: 1, games: state.games, steam: state.steam, lists: state.lists });
+  // listy gier
+  const lists = () => Object.entries(state.lists).filter(([, l]) => l && !l.deleted && l.name).sort((a, b) => a[1].name.localeCompare(b[1].name, 'pl'));
+  function putList(id, name) { state.lists[id] = { name, updated: Date.now() }; changed(); return id; }
+  function removeList(id) { state.lists[id] = { deleted: true, updated: Date.now() }; changed(); }
 
   /** Łączy dane z Dysku: dla każdej gry wygrywa nowsza wersja. */
   function merge(remote) {
@@ -57,6 +63,10 @@ const Store = (() => {
       if (!lg || (rg.updated || 0) > (lg.updated || 0)) { state.games[id] = rg; any = true; }
     }
     if (remote.steam && (remote.steam.updated || 0) > (state.steam.updated || 0)) { state.steam = remote.steam; any = true; }
+    for (const [id, rl] of Object.entries(remote.lists || {})) {
+      const ll = state.lists[id];
+      if (!ll || (rl.updated || 0) > (ll.updated || 0)) { state.lists[id] = rl; any = true; }
+    }
     saveLocal();
     if (any) emit();
   }
@@ -65,13 +75,15 @@ const Store = (() => {
     const ka = Object.keys(a), kb = Object.keys(b);
     if (ka.length !== kb.length) return true;
     if (ka.some(k => !b[k] || (b[k].updated || 0) !== (a[k].updated || 0))) return true;
+    const la = state.lists, lb = (remote && remote.lists) || {};
+    if (Object.keys(la).length !== Object.keys(lb).length || Object.keys(la).some(k => !lb[k] || (lb[k].updated || 0) !== (la[k].updated || 0))) return true;
     return (remote.steam && remote.steam.updated || 0) !== (state.steam.updated || 0);
   }
 
   load();
   return {
     get state() { return state; }, get settings() { return state.settings; }, get local() { return state.local; }, get steam() { return state.steam; },
-    newId, put, putMany, remove, removeMany, get, list, setSettings, setSteam, saveLocal, exportData, merge, differsFrom,
+    newId, put, putMany, remove, removeMany, get, list, lists, putList, removeList, setSettings, setSteam, saveLocal, exportData, merge, differsFrom,
     on: f => listeners.add(f),
   };
 })();

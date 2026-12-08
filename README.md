@@ -8,11 +8,13 @@ Twoja prywatna aplikacja do kolekcji gier i backlogu. Działa na Windows i Andro
 - **Półka** w widoku siatki okładek albo zwartej listy; „Teraz gram” na górze z szybkimi przyciskami Completed / Shelved / Abandoned.
 - **Play Next:** kolejka kilku następnych gier z backlogu (najlepiej 4–5). Dodajesz grę w edycji („W kolejce Play Next”) albo masowo („Zaznacz” → „Do Play Next”). Kolejność zmieniasz strzałkami, „Zacznij” przenosi grę do Playing i zdejmuje ją z kolejki.
 - **Jeden rekord na grę:** gra może mieć kilka platform i sklepów („Także na platformach” w edycji). Jeśli ta sama gra ma osobne rekordy (np. Switch i PC), połączysz je w edycji gry, w propozycji po zmianie statusu albo hurtowo: Ustawienia → Duplikaty. Status i daty bierze rekord główny, a sklepy, platformy, czas gry i oceny są zbierane razem; statystyki i dziennik liczą grę raz. Importy dopisują dane do połączonego rekordu i nie tworzą go ponownie.
+- **Gatunki:** filtr „Gatunek” na półce (dane z RAWG); gatunek możesz też wpisać w wyszukiwarkę.
+- **Listy:** własne listy gier, np. „Kooperacja” czy „Na podróż”. Dodajesz grę w edycji (sekcja „Listy”) albo hurtowo („Zaznacz” → „Do listy…”, także z utworzeniem nowej). Filtr „Lista” pokazuje jedną listę; tam też zmienisz jej nazwę albo ją usuniesz (gry zostają na półce). Listy synchronizują się przez Dysk.
 - **Masowa zmiana:** „Zaznacz” → klikasz gry (albo „Zaznacz widoczne” dla całego filtra) → „Zmień status na…” lub „Usuń”. Każdą masową zmianę można cofnąć.
 - **Dziennik:** co rozpocząłeś i zakończyłeś, miesiąc po miesiącu, z filtrem roku i rodzaju wpisów. Powstaje z dat rozpoczęcia i zakończenia oraz z każdej zmiany statusu w aplikacji (masowe zmiany i importy nie zaśmiecają dziennika). Kliknięcie wpisu pozwala zmienić jego datę albo go usunąć. Każdą zmianę statusu można cofnąć przyciskiem „Cofnij”, a przypadkowa zmiana odkręcona tego samego dnia nie zostawia śladu.
 - **Statystyki:** gry na półce, rozpoczęte i ukończone w roku, ukończenia miesiąc po miesiącu, statusy, platformy, sklepy, najdłużej grane i backlog przeliczony na godziny HowLongToBeat z listą najkrótszych gier.
 
-- **Statusy:** Backlog, Playing, Completed, Maxed, Played, Shelved, Retired, Abandoned (w formularzu każdy ma krótki opis). Completed i Maxed liczą się jako ukończone w statystykach.
+- **Statusy:** Backlog, Playing, Completed, Maxed, Shelved, Retired, Abandoned (w formularzu każdy ma krótki opis). Completed i Maxed liczą się jako ukończone w statystykach.
 - **Daty:** „Zacznij” wpisuje dzisiejszą datę rozpoczęcia, „Completed” – datę zakończenia. Obie możesz poprawić ręcznie.
 - **Teraz gram:** gry w trakcie na górze, z liczbą dni od startu.
 - **Platformy:** PC, Xbox Series X, Nintendo Switch 2, GeForce Now, Inna – każda z własnym kolorem.

@@ -51,6 +51,8 @@
           <button class="ghost" id="fBtn" aria-expanded="false">Filtry</button>
           <select id="pf" aria-label="Platforma"></select>
           <select id="sf" aria-label="Sklep"></select>
+          <select id="genre" aria-label="Gatunek"></select>
+          <select id="lf" aria-label="Lista"></select>
           <select id="sort" aria-label="Sortowanie">
             <option value="upd">Ostatnio zmieniane</option><option value="title">Tytuł A–Z</option>
             <option value="pri">Priorytet najpierw</option><option value="hours">Najwięcej godzin</option>
@@ -62,6 +64,7 @@
           </div>
           <button class="ghost" id="selBtn">Zaznacz</button>
         </div>
+        <div class="listbar" id="listBar" hidden><span>Lista: <b id="listName"></b></span><button class="ghost" id="listEdit">Zmień nazwę / usuń</button><button class="ghost" id="listClose" aria-label="Pokaż całą półkę">✕</button></div>
         <p class="count mut" id="count"></p>
         <div id="grid"></div>
         <div class="more" id="more"></div>
@@ -104,6 +107,7 @@
     <button class="ghost" id="selAll"><span class="l">Zaznacz widoczne</span><span class="s">Wszystkie</span></button>
     <button class="ghost" id="selNone">Wyczyść</button>
     <select id="selSt" aria-label="Zmień status"><option value="">Zmień status na…</option></select>
+    <select id="selList" aria-label="Dodaj do listy"><option value="">Do listy…</option></select>
     <button class="ghost" id="selNext"><span class="l">Do Play Next</span><span class="s">▶ Next</span></button>
     <button class="ghost" id="selDel">Usuń</button>
     <span class="br"></span>

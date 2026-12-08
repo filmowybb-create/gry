@@ -1,10 +1,10 @@
 /* Półka gier – interfejs */
 'use strict';
 {
-const ST = { backlog: 'Backlog', notplayed: 'Not played', playing: 'Playing', completed: 'Completed', maxed: 'Maxed', played: 'Played', shelved: 'Shelved', retired: 'Retired', abandoned: 'Abandoned' };
-const ST_HINT = { backlog: 'czeka na zagranie', notplayed: 'mam, ale nie planuję grać', playing: 'gram teraz', completed: 'ukończony główny wątek', maxed: '100%, wszystko zrobione', played: 'zagrane, bez celu ukończenia', shelved: 'odłożona, wrócę do niej', retired: 'gra bez końca, z którą skończyłem', abandoned: 'porzucona, nie wrócę' };
+const ST = { backlog: 'Backlog', playing: 'Playing', completed: 'Completed', maxed: 'Maxed', shelved: 'Shelved', retired: 'Retired', abandoned: 'Abandoned' };
+const ST_HINT = { backlog: 'czeka na zagranie', playing: 'gram teraz', completed: 'ukończony główny wątek', maxed: '100%, wszystko zrobione', shelved: 'odłożona, wrócę do niej', retired: 'gra bez końca, z którą skończyłem', abandoned: 'porzucona, nie wrócę' };
 const FINISHED = ['completed', 'maxed'];            // liczą się jako ukończone
-const ENDED = ['completed', 'maxed', 'played', 'retired', 'abandoned']; // dostają datę zakończenia
+const ENDED = ['completed', 'maxed', 'retired', 'abandoned']; // dostają datę zakończenia
 const PF = { 'PC': '--pc', 'Xbox Series X': '--xbox', 'Nintendo Switch 2': '--switch', 'GeForce Now': '--gfn', 'Inna': '--inna' };
 const STORES = ['Steam', 'GOG', 'Epic', 'Amazon', 'Microsoft Store', 'Nintendo eShop', 'Ubisoft Connect', 'EA App', 'Battle.net', 'itch.io', 'PlayStation Store'];
 const FORMATS = ['Cyfrowa', 'Pudełkowa', 'Rodzina Steam', 'Subskrypcja', 'Chmura'];
@@ -36,6 +36,7 @@ const norm = t => String(t || '').toLowerCase().normalize('NFKD').replace(/[̀-�
 const stLabel = (s, text) => `<span class="st" style="--sc:var(--s-${esc(s)})">${esc(text || ST[s] || s)}</span>`;
 const initials = t => String(t || '?').replace(/[^\p{L}\p{N} ]/gu, '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
 const thumb = g => `<span class="ph">${esc(initials(g.title))}</span>${cover(g)}`;
+const genresOf = g => ((g.rawg || {}).genres || []);
 const platsOf = g => [g.platform, ...((g.platforms || []).filter(p => p && p !== g.platform))];
 const pfText = g => platsOf(g).map(p => PF_SHORT[p] || p).join(' + ');
 const PF_SHORT = { 'PC': 'PC', 'Xbox Series X': 'Xbox', 'Nintendo Switch 2': 'Switch 2', 'GeForce Now': 'GFN', 'Inna': 'Inna' };
@@ -142,10 +143,18 @@ function renderShelf() {
   const counts = { all: all.length, next: qn.length }; for (const k in ST) counts[k] = all.filter(([, g]) => g.status === k).length;
   $('tabs').innerHTML = [['all', 'Wszystkie'], ['next', 'Play Next'], ...Object.entries(ST)].map(([k, l]) => `<button aria-pressed="${filter === k}" data-f="${k}">${l}<span class="n">${counts[k]}</span></button>`).join('');
 
-  const q = norm($('q').value), pf = $('pf').value, sf = $('sf').value, so = $('sort').value;
+  const q = norm($('q').value), pf = $('pf').value, sf = $('sf').value, so = $('sort').value, gf = $('genre').value, lf = $('lf').value;
+  const gc = {}; all.forEach(([, g]) => genresOf(g).forEach(x => gc[x] = (gc[x] || 0) + 1));
+  $('genre').innerHTML = '<option value="">Wszystkie gatunki</option>' + Object.entries(gc).sort((a, b) => a[0].localeCompare(b[0], 'pl')).map(([x, n]) => `<option value="${esc(x)}" ${x === gf ? 'selected' : ''}>${esc(x)} (${n})</option>`).join('');
+  const ls = Store.lists(), lc = {}; all.forEach(([, g]) => (g.lists || []).forEach(x => lc[x] = (lc[x] || 0) + 1));
+  $('lf').innerHTML = '<option value="">Wszystkie listy</option>' + ls.map(([id, l]) => `<option value="${esc(id)}" ${id === lf ? 'selected' : ''}>${esc(l.name)} (${lc[id] || 0})</option>`).join('');
+  if (lf && !ls.some(([id]) => id === lf)) $('lf').value = '';
+  const curL = ls.find(([id]) => id === $('lf').value);
+  $('listBar').hidden = !curL;
+  if (curL) $('listName').textContent = curL[1].name;
   const stores = [...new Set(all.flatMap(([, g]) => storesOf(g)))].sort();
   $('sf').innerHTML = '<option value="">Wszystkie sklepy</option>' + stores.map(s => `<option ${s === sf ? 'selected' : ''}>${esc(s)}</option>`).join('');
-  const list = all.filter(([, g]) => (filter === 'all' || (filter === 'next' ? g.next : g.status === filter)) && (!pf || platsOf(g).includes(pf)) && (!sf || storesOf(g).includes(sf)) && (!q || norm(g.title + ' ' + (g.notes || '') + ' ' + (g.familyOwner || '') + ' ' + ((g.rawg || {}).genres || []).join(' ')).includes(q)));
+  const list = all.filter(([, g]) => (filter === 'all' || (filter === 'next' ? g.next : g.status === filter)) && (!pf || platsOf(g).includes(pf)) && (!sf || storesOf(g).includes(sf)) && (!gf || genresOf(g).includes(gf)) && (!$('lf').value || (g.lists || []).includes($('lf').value)) && (!q || norm(g.title + ' ' + (g.notes || '') + ' ' + (g.familyOwner || '') + ' ' + ((g.rawg || {}).genres || []).join(' ')).includes(q)));
   const by = {
     upd: (a, b) => (b.updated || 0) - (a.updated || 0), title: (a, b) => a.title.localeCompare(b.title, 'pl'),
     pri: (a, b) => (!!b.priority - !!a.priority) || a.title.localeCompare(b.title, 'pl'), hours: (a, b) => (b.hours || 0) - (a.hours || 0),
@@ -156,7 +165,7 @@ function renderShelf() {
   }[so];
   list.sort((a, b) => filter === 'next' ? a[1].next - b[1].next : by(a[1], b[1]));
   curList = list.map(([id]) => id);
-  const nf = [pf, sf].filter(Boolean).length + (so !== 'upd' ? 1 : 0);
+  const nf = [pf, sf, gf, $('lf').value].filter(Boolean).length + (so !== 'upd' ? 1 : 0);
   $('fBtn').textContent = nf ? `Filtry (${nf})` : 'Filtry';
   $('count').textContent = list.length === all.length ? `${all.length} ${plural(all.length).replace('grę', 'gra')} na półce` : `${list.length} z ${all.length}`;
   $('vGrid').setAttribute('aria-pressed', viewMode === 'grid'); $('vList').setAttribute('aria-pressed', viewMode === 'list');
@@ -184,6 +193,37 @@ function renderShelf() {
   updateSelBar();
 }
 
+
+/* ---------- listy gier ---------- */
+function newList(name) {
+  name = String(name || '').trim().slice(0, 60);
+  if (!name) return null;
+  const ex = Store.lists().find(([, l]) => l.name.toLowerCase() === name.toLowerCase());
+  return ex ? ex[0] : Store.putList('l' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name);
+}
+function addToList(lid, ids) {
+  Store.putMany(ids.filter(id => Store.get(id)).map(id => { const g = Store.get(id); return [id, { ...g, lists: [...new Set([...(g.lists || []), lid])] }]; }));
+}
+function listDialog() {
+  const lid = $('lf').value, l = Store.lists().find(([id]) => id === lid);
+  if (!l) return;
+  const n = Store.list().filter(([, g]) => (g.lists || []).includes(lid)).length;
+  openDlg(`<h2>Lista „${esc(l[1].name)}”</h2>
+    <div class="f"><label class="w">Nazwa<input id="lName" type="text" maxlength="60" value="${esc(l[1].name)}"></label></div>
+    <p class="mut" style="font-size:13px">Na liście: ${n} ${plural(n).replace('grę', 'gra')}. Usunięcie listy nie usuwa gier z półki.</p>
+    <div class="dbtn"><button id="lDel">Usuń listę</button><span><button id="lX">Anuluj</button><button class="pri" id="lSave">Zapisz</button></span></div>`);
+  $('lX').onclick = closeDlg;
+  $('lSave').onclick = () => { const v = $('lName').value.trim(); if (v) Store.putList(lid, v); closeDlg(); };
+  $('lDel').onclick = () => {
+    const b = $('lDel');
+    if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Na pewno usunąć listę?'; return; }
+    const prev = Store.list().filter(([, g]) => (g.lists || []).includes(lid));
+    Store.putMany(prev.map(([id, g]) => [id, { ...g, lists: g.lists.filter(x => x !== lid) }]));
+    Store.removeList(lid); $('lf').value = ''; closeDlg();
+    toast(`Usunięto listę „${l[1].name}”`, () => { Store.putList(lid, l[1].name); Store.putMany(prev); });
+  };
+}
+
 /* ---------- zaznaczanie i masowa zmiana ---------- */
 function setSelecting(on) {
   selecting = on; if (!on) selected.clear();
@@ -195,7 +235,8 @@ function setSelecting(on) {
 function updateSelBar() {
   $('selDel').textContent = 'Usuń'; $('selDel').dataset.armed = '';
   $('selN').textContent = selected.size + (matchMedia('(max-width:640px)').matches ? ' zazn.' : ' zaznaczonych');
-  $('selSt').disabled = $('selDel').disabled = $('selNext').disabled = !selected.size;
+  $('selSt').disabled = $('selDel').disabled = $('selNext').disabled = $('selList').disabled = !selected.size;
+  $('selList').innerHTML = '<option value="">Do listy…</option>' + Store.lists().map(([id, l]) => `<option value="${esc(id)}">${esc(l.name)}</option>`).join('') + '<option value="__new">+ Nowa lista…</option>';
 }
 function toggleSel(id, el) {
   if (selected.has(id)) selected.delete(id); else selected.add(id);
@@ -219,6 +260,19 @@ $('selDel').onclick = () => {
   Store.removeMany(ids); selected.clear(); render();
   toast(`Usunięto ${ids.length} ${plural(ids.length)}`, () => Store.putMany(prev));
 };
+$('selList').onchange = e => {
+  let v = e.target.value; e.target.value = '';
+  if (!v || !selected.size) return;
+  if (v === '__new') { openDlg(`<h2>Nowa lista</h2><div class="f"><label class="w">Nazwa listy<input id="nlName" type="text" maxlength="60" placeholder="np. Kooperacja, Na podróż, Krótkie na wieczór"></label></div>
+      <div class="dbtn"><span></span><span><button id="nlX">Anuluj</button><button class="pri" id="nlGo">Utwórz i dodaj</button></span></div>`);
+    $('nlX').onclick = closeDlg;
+    const go = () => { const id = newList($('nlName').value); if (!id) return; const ids = [...selected]; addToList(id, ids); selected.clear(); closeDlg(); render(); toast(`Dodano ${ids.length} ${plural(ids.length)} do listy`); };
+    $('nlGo').onclick = go; $('nlName').onkeydown = ev => { if (ev.key === 'Enter') go(); };
+    return; }
+  const ids = [...selected], prev = ids.map(id => [id, Store.get(id)]);
+  addToList(v, ids); selected.clear(); render();
+  toast(`Dodano ${ids.length} ${plural(ids.length)} do listy`, () => Store.putMany(prev));
+};
 $('selNext').onclick = () => { if (!selected.size) return; const n = addNext([...selected]); if (!n) toast('Zaznaczone gry już są w Play Next'); selected.clear(); render(); };
 $('selAll').onclick = () => { curList.forEach(id => selected.add(id)); render(); };
 $('selNone').onclick = () => { selected.clear(); render(); };
@@ -227,8 +281,8 @@ $('selBtn').onclick = () => setSelecting(!selecting);
 
 /* ---------- dziennik ---------- */
 const EV = {
-  start: ['Rozpoczęto', 'playing'], completed: ['Ukończono', 'completed'], maxed: ['Wymaksowano', 'maxed'], played: ['Zagrano', 'played'],
-  retired: ['Zakończono', 'retired'], abandoned: ['Porzucono', 'abandoned'], shelved: ['Odłożono', 'shelved'], backlog: ['Do backlogu', 'backlog'], notplayed: ['Odpuszczono', 'notplayed'],
+  start: ['Rozpoczęto', 'playing'], completed: ['Ukończono', 'completed'], maxed: ['Wymaksowano', 'maxed'],
+  retired: ['Zakończono', 'retired'], abandoned: ['Porzucono', 'abandoned'], shelved: ['Odłożono', 'shelved'], backlog: ['Do backlogu', 'backlog'],
 };
 function events() {
   const out = [], seen = new Set();
@@ -469,6 +523,8 @@ function gameForm(id) {
     <label class="ck"><input id="fNext" type="checkbox" ${g.next ? 'checked' : ''}> W kolejce Play Next${g.next ? ' (#' + g.next + ')' : ''}</label>
     <div class="w"><span class="lab">Także na platformach</span><div class="stores" id="fPlats"></div></div>
     ${id ? (() => { const sib = siblings(id, g); return sib.length ? `<div class="w info"><b>Ta sama gra w innych rekordach</b><ul class="short">${sib.map(([sid, o]) => `<li><span>${sibLine(o)}</span><button type="button" class="ghost" data-merge="${esc(sid)}">Połącz z tym rekordem</button></li>`).join('')}</ul></div>` : ''; })() : ''}
+    <div class="w"><span class="lab">Listy</span><div class="stores" id="fLists"></div>
+      <div class="addst"><input id="fListNew" type="text" placeholder="Nowa lista, np. Kooperacja" maxlength="60" autocomplete="off"><button type="button" id="fListAdd">Dodaj</button></div></div>
     <div class="w"><span class="lab">Sklepy</span><div class="stores" id="fStores"></div>
       <div class="addst"><input id="fStoreNew" type="text" placeholder="Inny sklep, np. Humble" maxlength="40" autocomplete="off"><button type="button" id="fStoreAdd">Dodaj</button></div></div>
     <label class="w">Notatki<textarea name="notes" rows="3" maxlength="2000">${esc(g.notes)}</textarea></label>
@@ -484,6 +540,13 @@ function gameForm(id) {
   F.elements.platform.addEventListener('change', () => { plats.delete(F.elements.platform.value); drawPlats(); });
   $('fPlats').onclick = e => { const b = e.target.closest('[data-pl]'); if (!b) return; const p = b.dataset.pl; plats.has(p) ? plats.delete(p) : plats.add(p); drawPlats(); };
   F.querySelectorAll('[data-merge]').forEach(b => b.onclick = () => { mergeInto(id, [b.dataset.merge]); gameForm(id); });
+  const lsel = new Set(g.lists || []);
+  const drawLists = () => { $('fLists').innerHTML = Store.lists().map(([lid, l]) => `<button type="button" class="stc" aria-pressed="${lsel.has(lid)}" data-li="${esc(lid)}">${esc(l.name)}</button>`).join('') || '<span class="mut" style="font-size:13px">Nie masz jeszcze list – wpisz nazwę poniżej.</span>'; };
+  drawLists();
+  $('fLists').onclick = e => { const b = e.target.closest('[data-li]'); if (!b) return; const x = b.dataset.li; lsel.has(x) ? lsel.delete(x) : lsel.add(x); drawLists(); };
+  const addL = () => { const id2 = newList($('fListNew').value); if (!id2) return; lsel.add(id2); $('fListNew').value = ''; drawLists(); };
+  $('fListAdd').onclick = addL;
+  $('fListNew').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addL(); } };
   const pick = new Set(storesOf(g));
   const known = [...new Set([...STORES, ...Store.list().flatMap(([, x]) => storesOf(x)), ...pick])];
   const drawStores = () => {
@@ -508,6 +571,8 @@ function gameForm(id) {
     Object.assign(n, extra.data || {});
     if (extra.scores) n.scores = { ...(n.scores || {}), ...extra.scores };
     n.stores = [...pick];
+    n.lists = [...lsel].filter(x => Store.lists().some(([lid]) => lid === x));
+    if (!n.lists.length) delete n.lists;
     n.platforms = [n.platform, ...[...plats].filter(p => p !== n.platform)];
     if (n.platforms.length < 2) delete n.platforms;
     if (old && n.hours !== old.hours) n.hoursManual = n.hours != null;
@@ -635,7 +700,7 @@ function repairDupHours(idx, out) {
 
 
 /* ---------- jeden rekord na grę: łączenie rekordów z różnych platform i sklepów ---------- */
-const ST_RANK = { playing: 6, maxed: 5, completed: 5, played: 4, retired: 4, abandoned: 3, shelved: 2, backlog: 1, notplayed: 0 };
+const ST_RANK = { playing: 6, maxed: 5, completed: 5, retired: 4, abandoned: 3, shelved: 2, backlog: 1 };
 const pickMain = list => list.slice().sort((a, b) => (ST_RANK[b[1].status] || 0) - (ST_RANK[a[1].status] || 0) || (b[1].hours || 0) - (a[1].hours || 0))[0][0];
 function siblings(id, g) {
   const k = norm(ggClean(g.title));
@@ -661,6 +726,7 @@ function mergePlan(mainId, ids) {
     if (!n.finished && o.finished && ENDED.includes(n.status)) n.finished = o.finished;
     if (o.added && (!n.added || o.added < n.added)) n.added = o.added;
     if (o.priority) n.priority = true;
+    if (o.lists) n.lists = [...new Set([...(n.lists || []), ...o.lists])];
     if (!n.next && o.next) n.next = o.next;
     if (o.notes && !notes.includes(o.notes)) notes.push(o.notes);
     log.push(...(o.log || []));
@@ -913,11 +979,11 @@ const ggStore = s => GG_STORE[s] || s;
 const ggClean = t => String(t).replace(/\s+(Nintendo Switch(\s*2)?|Xbox(\s+(One|Series(\s+X\|S)?))?((\s*&\s*(Xbox\s+)?(One|Series|PC|Windows))*))\s*$/i, '').trim() || String(t);
 function ggStatus(tags) {
   for (const t of tags.map(x => x.toLowerCase())) {
-    if (/not\s*played|unplayed|never played/.test(t)) return 'notplayed';
+    if (/not\s*played|unplayed|never played/.test(t)) return 'backlog';
     if (t.includes('beaten') || t.includes('completed')) return 'completed';
     if (t.includes('maxed')) return 'maxed';
     if (t.includes('playing')) return 'playing';
-    if (t.includes('played')) return 'played';
+    if (t.includes('played')) return 'backlog';
     if (t.includes('retired')) return 'retired';
     if (t.includes('shelved')) return 'shelved';
     if (t.includes('abandon') || t.includes('dropped')) return 'abandoned';
@@ -1048,7 +1114,7 @@ function exoPreview(rows) {
     <p class="mut" style="font-size:14px">To gry, w które grałeś, ale nie ma ich w Twojej kolekcji (np. z Game Pass, demo albo ze Switcha). Zaznacz platformy, z których chcesz je dodać.</p>
     <div class="imp" id="exS">${Object.entries(envCount).sort((a, b) => b[1] - a[1]).map(([e, n]) => `<label><input type="checkbox" data-e="${esc(e)}" ${e === 'nintendo' ? 'checked' : ''}><span class="t">${esc(ENV_LABEL[e] || e)}</span><span class="h">${n}</span></label>`).join('')}</div>
     <div class="f" style="margin-top:12px"><label class="ck w"><input type="checkbox" id="exMin" checked> Pomiń gry z czasem poniżej 30 minut</label>
-    <label class="w">Status nowych gier<select id="exSt">${Object.entries(ST).map(([k, l]) => `<option value="${k}" ${k === 'played' ? 'selected' : ''}>${l} – ${ST_HINT[k]}</option>`).join('')}</select></label></div>` : ''}
+    <label class="w">Status nowych gier<select id="exSt">${Object.entries(ST).map(([k, l]) => `<option value="${k}" ${k === 'backlog' ? 'selected' : ''}>${l} – ${ST_HINT[k]}</option>`).join('')}</select></label></div>` : ''}
     <div class="dbtn"><button id="exX">Anuluj</button><button class="pri" id="exGo">Importuj</button></div>`);
   const pick = () => {
     const on = new Set([...$('dlg').querySelectorAll('#exS input')].filter(b => b.checked).map(b => b.dataset.e));
@@ -1072,7 +1138,7 @@ function exoPreview(rows) {
       acc.set(x.id, n);
     }
     out.push(...acc.entries());
-    const st = $('exSt') ? $('exSt').value : 'played';
+    const st = $('exSt') ? $('exSt').value : 'backlog';
     for (const x of fresh.length ? pick() : []) {
       const ach = x.rows.filter(r => r.awards && r.awards[1]).map(r => r.awards);
       out.push([Store.newId(), {
@@ -1154,11 +1220,13 @@ document.body.addEventListener('keydown', e => {
   const o = e.target.closest && e.target.closest('[data-open],[data-ev]');
   if (o && e.target === o && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); o.click(); }
 });
-['q', 'pf', 'sf', 'sort'].forEach(i => $(i).addEventListener('input', () => { shown = PAGE; render(); }));
+['q', 'pf', 'sf', 'sort', 'genre', 'lf'].forEach(i => $(i).addEventListener('input', () => { shown = PAGE; render(); }));
 $('jYear').addEventListener('input', render);
 $('sYear').addEventListener('input', () => { sMonth = null; render(); });
 $('fBtn').onclick = () => { const t = document.querySelector('.tools'), o = !t.classList.contains('open'); t.classList.toggle('open', o); $('fBtn').setAttribute('aria-expanded', o); };
 const setView = v => { viewMode = v; try { localStorage.setItem('gry-view', v); } catch (_) { } render(); };
+$('listEdit').onclick = listDialog;
+$('listClose').onclick = () => { $('lf').value = ''; render(); };
 $('vGrid').onclick = () => setView('grid'); $('vList').onclick = () => setView('list');
 
 Store.on(() => { render(); if (Store.local.dirty) scheduleSync(); });
