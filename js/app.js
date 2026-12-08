@@ -36,6 +36,8 @@ const norm = t => String(t || '').toLowerCase().normalize('NFKD').replace(/[̀-�
 const stLabel = (s, text) => `<span class="st" style="--sc:var(--s-${esc(s)})">${esc(text || ST[s] || s)}</span>`;
 const initials = t => String(t || '?').replace(/[^\p{L}\p{N} ]/gu, '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
 const thumb = g => `<span class="ph">${esc(initials(g.title))}</span>${cover(g)}`;
+const platsOf = g => [g.platform, ...((g.platforms || []).filter(p => p && p !== g.platform))];
+const pfText = g => platsOf(g).map(p => PF_SHORT[p] || p).join(' + ');
 const PF_SHORT = { 'PC': 'PC', 'Xbox Series X': 'Xbox', 'Nintendo Switch 2': 'Switch 2', 'GeForce Now': 'GFN', 'Inna': 'Inna' };
 
 let filter = 'all', shown = PAGE, lastDel = null, tTimer, undoFn = null;
@@ -120,7 +122,7 @@ function renderShelf() {
   $('now').innerHTML = now.map(([id, g]) => `<div class="big">
       <div class="th" data-open="${esc(id)}">${thumb(g)}</div>
       <div class="in"><b data-open="${esc(id)}">${esc(g.title)}</b>
-      <small>${esc(PF_SHORT[g.platform] || g.platform)}${g.started ? ' · ' + days(g.started) + ' dni' : ''}${g.hours ? ' · ' + esc(g.hours) + ' h' : ''}${(g.hltb || {}).main ? ' / HLTB ' + esc(g.hltb.main) + ' h' : ''}</small>
+      <small>${esc(pfText(g))}${g.started ? ' · ' + days(g.started) + ' dni' : ''}${g.hours ? ' · ' + esc(g.hours) + ' h' : ''}${(g.hltb || {}).main ? ' / HLTB ' + esc(g.hltb.main) + ' h' : ''}</small>
       <div class="acts"><button class="pri" data-a="fin" data-id="${esc(id)}">Completed</button><button data-a="shelve" data-id="${esc(id)}">Shelved</button><button data-a="drop" data-id="${esc(id)}">Abandoned</button></div></div></div>`).join('');
 
   const qn = queue();
@@ -131,7 +133,7 @@ function renderShelf() {
       <span class="num">${i + 1}</span>
       <div class="th" data-open="${esc(id)}">${thumb(g)}</div>
       <div class="in"><b data-open="${esc(id)}">${esc(g.title)}</b>
-      <small>${esc(PF_SHORT[g.platform] || g.platform)}${(g.hltb || {}).main ? ' · HLTB ' + esc(g.hltb.main) + ' h' : ''}${(g.scores || {}).meta ? ' · MC ' + esc(g.scores.meta) : ''}</small>
+      <small>${esc(pfText(g))}${(g.hltb || {}).main ? ' · HLTB ' + esc(g.hltb.main) + ' h' : ''}${(g.scores || {}).meta ? ' · MC ' + esc(g.scores.meta) : ''}</small>
       <div class="acts"><button class="pri" data-a="start" data-id="${esc(id)}">Zacznij</button>
         <button data-a="up" data-id="${esc(id)}" title="Wcześniej" aria-label="Wcześniej" ${i ? '' : 'disabled'}>←</button>
         <button data-a="down" data-id="${esc(id)}" title="Później" aria-label="Później" ${i < qn.length - 1 ? '' : 'disabled'}>→</button>
@@ -143,7 +145,7 @@ function renderShelf() {
   const q = norm($('q').value), pf = $('pf').value, sf = $('sf').value, so = $('sort').value;
   const stores = [...new Set(all.flatMap(([, g]) => storesOf(g)))].sort();
   $('sf').innerHTML = '<option value="">Wszystkie sklepy</option>' + stores.map(s => `<option ${s === sf ? 'selected' : ''}>${esc(s)}</option>`).join('');
-  const list = all.filter(([, g]) => (filter === 'all' || (filter === 'next' ? g.next : g.status === filter)) && (!pf || g.platform === pf) && (!sf || storesOf(g).includes(sf)) && (!q || norm(g.title + ' ' + (g.notes || '') + ' ' + (g.familyOwner || '') + ' ' + ((g.rawg || {}).genres || []).join(' ')).includes(q)));
+  const list = all.filter(([, g]) => (filter === 'all' || (filter === 'next' ? g.next : g.status === filter)) && (!pf || platsOf(g).includes(pf)) && (!sf || storesOf(g).includes(sf)) && (!q || norm(g.title + ' ' + (g.notes || '') + ' ' + (g.familyOwner || '') + ' ' + ((g.rawg || {}).genres || []).join(' ')).includes(q)));
   const by = {
     upd: (a, b) => (b.updated || 0) - (a.updated || 0), title: (a, b) => a.title.localeCompare(b.title, 'pl'),
     pri: (a, b) => (!!b.priority - !!a.priority) || a.title.localeCompare(b.title, 'pl'), hours: (a, b) => (b.hours || 0) - (a.hours || 0),
@@ -166,7 +168,7 @@ function renderShelf() {
       return `<div class="row${selected.has(id) ? ' sel' : ''}" tabindex="0" data-open="${esc(id)}" style="--c:${col(g.platform)}">
         ${selecting ? '<span class="tick"></span>' : ''}<div class="cv">${thumb(g)}</div>
         <b>${g.next ? `<span class="qb" title="Play Next">▶${g.next}</span> ` : ''}${g.priority ? '<span class="star">★</span> ' : ''}${esc(g.title)}</b>${stLabel(g.status)}
-        <span class="m hide-s">${esc(PF_SHORT[g.platform] || g.platform)}${storesOf(g).length ? ' · ' + esc(storesOf(g).join(', ')) : ''}</span>
+        <span class="m hide-s">${esc(pfText(g))}${storesOf(g).length ? ' · ' + esc(storesOf(g).join(', ')) : ''}</span>
         <span class="m num hide-s" title="Czas gry">${g.hours ? esc(g.hours) + ' h' : ''}</span>
         <span class="m num hide-s" title="HowLongToBeat">${h.main ? 'HLTB ' + esc(h.main) : ''}</span>
         <span class="m num hide-s" title="Metascore / OpenCritic">${sc.meta ? 'MC ' + esc(sc.meta) : sc.oc ? 'OC ' + esc(sc.oc) : ''}</span></div>`;
@@ -176,7 +178,7 @@ function renderShelf() {
       return `<div class="box${selected.has(id) ? ' sel' : ''}" tabindex="0" data-open="${esc(id)}" style="--c:${col(g.platform)}">
         <div class="cv">${thumb(g)}<span class="tick"></span></div>
         <h4>${g.next ? `<span class="qb" title="Play Next">▶${g.next}</span> ` : ''}${g.priority ? '<span class="star">★</span> ' : ''}${esc(g.title)}</h4>
-        <div class="sub">${stLabel(g.status)}<span>${esc(PF_SHORT[g.platform] || g.platform)}</span>${g.hours ? `<span>${esc(g.hours)} h</span>` : ''}${sc.meta ? `<span>MC ${esc(sc.meta)}</span>` : ''}</div></div>`;
+        <div class="sub">${stLabel(g.status)}<span>${esc(pfText(g))}</span>${g.hours ? `<span>${esc(g.hours)} h</span>` : ''}${sc.meta ? `<span>MC ${esc(sc.meta)}</span>` : ''}</div></div>`;
     }).join('');
   $('more').innerHTML = list.length > shown ? `<button id="moreBtn">Pokaż więcej (${list.length - shown})</button>` : '';
   updateSelBar();
@@ -301,7 +303,7 @@ function renderJournal() {
     const g = e.g, dur = e.k !== 'start' && g.started && g.started <= e.d ? days(g.started, e.d) : null;
     const [label, sc] = EV[e.k];
     html += `<div class="ev" tabindex="0" data-ev="${esc(e.id)}" data-src="${esc(e.src)}" data-k="${esc(e.k)}" data-d="${esc(e.d)}"><span class="day">${+e.d.slice(8)}</span><div class="cv">${thumb(g)}</div>
-      <div><b>${esc(g.title)}</b><small>${esc(PF_SHORT[g.platform] || g.platform)}${dur != null ? ' · po ' + dur + ' dniach' : ''}${g.hours && e.k !== 'start' ? ' · ' + esc(g.hours) + ' h' : ''}</small></div>
+      <div><b>${esc(g.title)}</b><small>${esc(pfText(g))}${dur != null ? ' · po ' + dur + ' dniach' : ''}${g.hours && e.k !== 'start' ? ' · ' + esc(g.hours) + ' h' : ''}</small></div>
       <span class="what">${stLabel(sc, label)}</span></div>`;
   }
   $('journal').innerHTML = html + '</div>';
@@ -334,7 +336,7 @@ function renderStats() {
   const shown = done.filter(([, g]) => sMonth == null || +g.finished.slice(5, 7) - 1 === sMonth).sort((a, b) => b[1].finished.localeCompare(a[1].finished));
   $('doneList').innerHTML = !done.length ? '' : `<div class="dl-head"><b>${sMonth == null ? 'Wszystkie ukończone w ' + yr : 'Ukończone w ' + MONTHS_FULL[sMonth] + ' ' + yr} (${shown.length})</b>${sMonth != null ? '<button type="button" class="ghost" id="dlAll">Pokaż cały rok</button>' : '<span class="mut">Kliknij słupek, żeby zobaczyć jeden miesiąc</span>'}</div>`
     + shown.map(([id, g]) => `<div class="ev" tabindex="0" data-open="${esc(id)}"><span class="day">${+g.finished.slice(8)}<small>${MON[+g.finished.slice(5, 7) - 1]}</small></span><div class="cv">${thumb(g)}</div>
-      <div><b>${esc(g.title)}</b><small>${esc(PF_SHORT[g.platform] || g.platform)}${g.started ? ' · po ' + days(g.started, g.finished) + ' dniach' : ''}${g.hours ? ' · ' + esc(g.hours) + ' h' : ''}</small></div>
+      <div><b>${esc(g.title)}</b><small>${esc(pfText(g))}${g.started ? ' · po ' + days(g.started, g.finished) + ' dniach' : ''}${g.hours ? ' · ' + esc(g.hours) + ' h' : ''}</small></div>
       <span class="what">${stLabel(g.status)}</span></div>`).join('');
 
   const sc = Object.keys(ST).map(s => [s, all.filter(([, g]) => g.status === s).length]).filter(x => x[1]);
@@ -342,7 +344,7 @@ function renderStats() {
   $('stStack').innerHTML = `<div class="stack">${sc.map(([s, n]) => `<i style="width:${n / tot * 100}%;background:var(--s-${s})" title="${ST[s]}: ${n}"></i>`).join('')}</div>
     <div class="legend">${sc.map(([s, n]) => stLabel(s, ST[s] + ' ' + n)).join('')}</div>`;
 
-  const byPf = {}; all.forEach(([, g]) => byPf[g.platform] = (byPf[g.platform] || 0) + 1);
+  const byPf = {}; all.forEach(([, g]) => platsOf(g).forEach(p => byPf[p] = (byPf[p] || 0) + 1));
   $('stPf').innerHTML = hbars(Object.entries(byPf).sort((a, b) => b[1] - a[1]).map(([p, n]) => [p, n, col(p)]));
   const bySt = {}; all.forEach(([, g]) => (storesOf(g).length ? storesOf(g) : ['bez sklepu']).forEach(s => bySt[s] = (bySt[s] || 0) + 1));
   $('stStore').innerHTML = hbars(Object.entries(bySt).sort((a, b) => b[1] - a[1]).map(([s, n]) => [s, n]));
@@ -465,6 +467,8 @@ function gameForm(id) {
     <label>Godziny gry<input name="hours" type="number" min="0" step="0.1" inputmode="decimal" value="${esc(g.hours)}"></label>
     <label class="ck"><input name="priority" type="checkbox" ${g.priority ? 'checked' : ''}> Priorytet w backlogu</label>
     <label class="ck"><input id="fNext" type="checkbox" ${g.next ? 'checked' : ''}> W kolejce Play Next${g.next ? ' (#' + g.next + ')' : ''}</label>
+    <div class="w"><span class="lab">Także na platformach</span><div class="stores" id="fPlats"></div></div>
+    ${id ? (() => { const sib = siblings(id, g); return sib.length ? `<div class="w info"><b>Ta sama gra w innych rekordach</b><ul class="short">${sib.map(([sid, o]) => `<li><span>${sibLine(o)}</span><button type="button" class="ghost" data-merge="${esc(sid)}">Połącz z tym rekordem</button></li>`).join('')}</ul></div>` : ''; })() : ''}
     <div class="w"><span class="lab">Sklepy</span><div class="stores" id="fStores"></div>
       <div class="addst"><input id="fStoreNew" type="text" placeholder="Inny sklep, np. Humble" maxlength="40" autocomplete="off"><button type="button" id="fStoreAdd">Dodaj</button></div></div>
     <label class="w">Notatki<textarea name="notes" rows="3" maxlength="2000">${esc(g.notes)}</textarea></label>
@@ -474,6 +478,12 @@ function gameForm(id) {
   const F = $('gf');
   const extra = {};
   setupRawgSuggest(F, g, !id, extra);
+  const plats = new Set(platsOf(g).slice(1));
+  const drawPlats = () => { const main = F.elements.platform.value; $('fPlats').innerHTML = Object.keys(PF).filter(p => p !== main).map(p => `<button type="button" class="stc" aria-pressed="${plats.has(p)}" data-pl="${esc(p)}">${esc(PF_SHORT[p] || p)}</button>`).join(''); };
+  drawPlats();
+  F.elements.platform.addEventListener('change', () => { plats.delete(F.elements.platform.value); drawPlats(); });
+  $('fPlats').onclick = e => { const b = e.target.closest('[data-pl]'); if (!b) return; const p = b.dataset.pl; plats.has(p) ? plats.delete(p) : plats.add(p); drawPlats(); };
+  F.querySelectorAll('[data-merge]').forEach(b => b.onclick = () => { mergeInto(id, [b.dataset.merge]); gameForm(id); });
   const pick = new Set(storesOf(g));
   const known = [...new Set([...STORES, ...Store.list().flatMap(([, x]) => storesOf(x)), ...pick])];
   const drawStores = () => {
@@ -498,6 +508,8 @@ function gameForm(id) {
     Object.assign(n, extra.data || {});
     if (extra.scores) n.scores = { ...(n.scores || {}), ...extra.scores };
     n.stores = [...pick];
+    n.platforms = [n.platform, ...[...plats].filter(p => p !== n.platform)];
+    if (n.platforms.length < 2) delete n.platforms;
     if (old && n.hours !== old.hours) n.hoursManual = n.hours != null;
     if (!old && n.hours != null) n.hoursManual = true;
     if (n.status === 'playing' && !n.started) n.started = today();
@@ -508,6 +520,7 @@ function gameForm(id) {
     const hadQ = !!(old && old.next);
     if (!wantQ) delete n.next;
     saveGame(gid, n, old); closeDlg();
+    if (old && old.status !== n.status && (n.status === 'playing' || ENDED.includes(n.status))) setTimeout(() => offerMerge(gid), 50);
     if (wantQ && !hadQ) addNext([gid]);
     else if (!wantQ && hadQ) { const q = queue().map(([x]) => x); if (q.length) renumber(q); }
   };
@@ -534,6 +547,9 @@ function settings() {
     <h3>Oceny (RAWG)</h3>
     <p class="mut">Metascore, ocena graczy i gatunki z bazy RAWG. ${Store.steam.rawgKey ? 'Klucz API jest zapisany.' : 'Potrzebny darmowy klucz API.'}</p>
     <div class="acts"><button id="rwOpen">Pobierz oceny z RAWG</button><button class="ghost" id="rwKeyBtn">${Store.steam.rawgKey ? 'Zmień klucz' : 'Dodaj klucz'}</button></div>
+    <h3>Duplikaty</h3>
+    <p class="mut">Gry, które mają kilka rekordów (np. osobno na Switchu i na PC), możesz połączyć w jeden.</p>
+    <div class="acts"><button id="dupBtn">Znajdź i połącz duplikaty</button></div>
     <h3>Kopia zapasowa</h3>
     <div class="acts"><button id="bExp">Pobierz kopię (JSON)</button><label class="mut" style="display:flex;align-items:center;gap:8px">Wczytaj z pliku <input type="file" id="bImp" accept=".json,application/json"></label></div>
     <p class="mut" style="font-size:14px">Wczytasz tu też kopię skopiowaną z wersji testowej w Claude.</p>
@@ -550,6 +566,7 @@ function settings() {
   if ($('sNow')) $('sNow').onclick = () => doSync(true);
   $('ggBm2').href = bookmarklet(); $('ggBm2').onclick = e => { e.preventDefault(); toast('Przeciągnij ten przycisk na pasek zakładek'); };
   $('ggOpen').onclick = ggPaste;
+  $('dupBtn').onclick = mergeAll;
   $('rwOpen').onclick = rawgFetch; $('rwKeyBtn').onclick = () => rawgSetup(settings);
   $('bExp').onclick = () => {
     const blob = new Blob([JSON.stringify(Store.exportData(), null, 1)], { type: 'application/json' });
@@ -598,7 +615,7 @@ function titleIndex(all) {
 // Ta sama gra = ten sam tytuł i ta sama platforma (PC i Xbox traktujemy jak jedną rodzinę, Switch osobno).
 function matchTitle(idx, title, platform) {
   const c = idx.get(norm(ggClean(title))) || [];
-  const hit = c.find(([, g]) => g.platform === platform) || (pcLike(platform) && c.find(([, g]) => pcLike(g.platform)));
+  const hit = c.find(([, g]) => platsOf(g).includes(platform)) || (pcLike(platform) && c.find(([, g]) => platsOf(g).some(pcLike)));
   return hit ? hit[0] : null;
 }
 // Naprawa: gry o tym samym tytule na kilku platformach dostają czas tylko ze swoich źródeł.
@@ -608,12 +625,103 @@ function repairDupHours(idx, out) {
     if (list.length < 2 || new Set(list.map(([, g]) => g.platform)).size < 2) continue;
     for (const [id, g0] of list) {
       const g = touched.get(id) || g0;
-      if (g.hoursManual) continue;
+      if (g.hoursManual || !g.pt) continue;
       const n = recalc({ ...g, pt: { ...(g.pt || {}) } });
       if (n.hours !== g.hours) touched.set(id, n);
     }
   }
   return [...touched.entries()];
+}
+
+
+/* ---------- jeden rekord na grę: łączenie rekordów z różnych platform i sklepów ---------- */
+const ST_RANK = { playing: 6, maxed: 5, completed: 5, played: 4, retired: 4, abandoned: 3, shelved: 2, backlog: 1, notplayed: 0 };
+const pickMain = list => list.slice().sort((a, b) => (ST_RANK[b[1].status] || 0) - (ST_RANK[a[1].status] || 0) || (b[1].hours || 0) - (a[1].hours || 0))[0][0];
+function siblings(id, g) {
+  const k = norm(ggClean(g.title));
+  return Store.list().filter(([x, o]) => x !== id && norm(ggClean(o.title)) === k);
+}
+// Zwraca [rekord po scaleniu, id do usunięcia, stan sprzed zmiany] – bez zapisu.
+function mergePlan(mainId, ids) {
+  const main = Store.get(mainId), others = ids.filter(x => x !== mainId).map(x => [x, Store.get(x)]).filter(x => x[1]);
+  const prev = [[mainId, main], ...others];
+  const n = { ...main, pt: { ...(main.pt || {}) }, scores: { ...(main.scores || {}) } };
+  const plats = new Set(platsOf(main)), stores = new Set(storesOf(main)), gg = new Set([main.ggId, ...(main.ggIds || [])].filter(Boolean).map(String));
+  const log = [...(main.log || [])], notes = [main.notes].filter(Boolean);
+  for (const [, o] of others) {
+    platsOf(o).forEach(p => plats.add(p)); storesOf(o).forEach(x => stores.add(x));
+    [o.ggId, ...(o.ggIds || [])].filter(Boolean).forEach(x => gg.add(String(x)));
+    const opt = Object.entries(o.pt || {});
+    for (const [k, v] of opt) n.pt[k] = Math.max(n.pt[k] || 0, v);
+    if (!opt.length && o.hours) n.pt['inne:' + o.platform] = Math.max(n.pt['inne:' + o.platform] || 0, o.hours);
+    for (const f of ['steamAppId', 'cover', 'rawg', 'hltb', 'ggSlug', 'rating', 'achievements', 'familyOwner']) if (n[f] == null && o[f] != null) n[f] = o[f];
+    for (const [k, v] of Object.entries(o.scores || {})) if (n.scores[k] == null && v != null) n.scores[k] = v;
+    if (o.lastPlayed && o.lastPlayed > (n.lastPlayed || '')) n.lastPlayed = o.lastPlayed;
+    if (!n.started && o.started) n.started = o.started;
+    if (!n.finished && o.finished && ENDED.includes(n.status)) n.finished = o.finished;
+    if (o.added && (!n.added || o.added < n.added)) n.added = o.added;
+    if (o.priority) n.priority = true;
+    if (!n.next && o.next) n.next = o.next;
+    if (o.notes && !notes.includes(o.notes)) notes.push(o.notes);
+    log.push(...(o.log || []));
+  }
+  n.platforms = [...plats]; n.stores = [...stores]; n.ggIds = [...gg]; if (!n.ggId && n.ggIds.length) n.ggId = n.ggIds[0];
+  if (!n.ggIds.length) delete n.ggIds;
+  if (notes.length) n.notes = notes.join('\n');
+  if (log.length) n.log = log.sort((a, b) => a.d.localeCompare(b.d)).slice(-40);
+  if (!Object.keys(n.pt).length && main.hours) n.pt['inne:' + main.platform] = main.hours;
+  if (!Object.keys(n.scores).length) delete n.scores;
+  recalc(n);
+  return [[mainId, n], others.map(([x]) => x), prev];
+}
+function mergeInto(mainId, ids) {
+  const [entry, rm, prev] = mergePlan(mainId, ids);
+  if (!rm.length) return;
+  Store.putMany([entry]); Store.removeMany(rm);
+  toast(`Połączono w jeden rekord: ${entry[1].title}`, () => Store.putMany(prev));
+}
+const sibLine = o => `${esc(pfText(o))}${storesOf(o).length ? ' · ' + esc(storesOf(o).join(', ')) : ''} · ${esc(ST[o.status] || o.status)}${o.hours ? ' · ' + esc(o.hours) + ' h' : ''}`;
+// Propozycja po zmianie statusu, gdy ta sama gra ma osobne rekordy.
+function offerMerge(id) {
+  const g = Store.get(id); if (!g || g.noMergeAsk) return;
+  const sib = siblings(id, g); if (!sib.length) return;
+  openDlg(`<h2>Jedna gra, kilka rekordów</h2>
+    <p>Masz „${esc(g.title)}” także jako osobny rekord:</p>
+    <ul class="short">${sib.map(([, o]) => `<li><span>${sibLine(o)}</span></li>`).join('')}</ul>
+    <p class="mut" style="font-size:14px">Po połączeniu zostaje jeden rekord ze statusem i datami tej gry (${esc(pfText(g))}), a platformy, sklepy, czas gry i oceny zostaną zebrane razem. Statystyki i dziennik policzą grę raz.</p>
+    <div class="dbtn"><button class="ghost" id="omNever">Nie pytaj o tę grę</button><span><button id="omX">Nie teraz</button><button class="pri" id="omGo">Połącz</button></span></div>`);
+  $('omX').onclick = closeDlg;
+  $('omNever').onclick = () => { Store.put(id, { ...Store.get(id), noMergeAsk: true }); closeDlg(); };
+  $('omGo').onclick = () => { mergeInto(id, sib.map(([x]) => x)); closeDlg(); };
+}
+// Masowe łączenie: wszystkie gry, które mają kilka rekordów.
+function mergeAll() {
+  const groups = [...titleIndex(Store.list()).values()].filter(l => l.length > 1);
+  if (!groups.length) { openDlg(`<h2>Duplikaty</h2><p>Każda gra ma już jeden rekord.</p><div class="dbtn"><span></span><button id="maX">Zamknij</button></div>`); $('maX').onclick = closeDlg; return; }
+  groups.sort((a, b) => a[0][1].title.localeCompare(b[0][1].title, 'pl'));
+  openDlg(`<h2>Duplikaty: ${groups.length}</h2>
+    <p class="mut" style="font-size:14px">Te gry mają kilka rekordów (np. osobno na Switchu i na PC). Zaznacz, które połączyć. Rekord główny – jego status i daty zostają – to ten z największym postępem; możesz go zmienić.</p>
+    <div class="acts"><button class="ghost" id="maAll">Zaznacz wszystkie</button><button class="ghost" id="maNone">Odznacz</button></div>
+    <div class="imp" id="maList">${groups.map((l, gi) => { const main = pickMain(l); return `<div class="mg"><label class="mgh"><input type="checkbox" data-g="${gi}" checked><b>${esc(l[0][1].title)}</b></label>
+      ${l.map(([id, o]) => `<label class="mgr"><input type="radio" name="mm${gi}" value="${esc(id)}" ${id === main ? 'checked' : ''}><span>${sibLine(o)}</span></label>`).join('')}</div>`; }).join('')}</div>
+    <div class="dbtn"><button id="maX">Anuluj</button><button class="pri" id="maGo">Połącz</button></div>`);
+  const boxes = () => [...$('dlg').querySelectorAll('[data-g]')];
+  const label = () => { $('maGo').textContent = `Połącz ${boxes().filter(b => b.checked).length}`; };
+  $('dlg').addEventListener('change', label); label();
+  $('maAll').onclick = () => { boxes().forEach(b => b.checked = true); label(); };
+  $('maNone').onclick = () => { boxes().forEach(b => b.checked = false); label(); };
+  $('maX').onclick = closeDlg;
+  $('maGo').onclick = () => {
+    const put = [], rm = [], prev = [];
+    for (const b of boxes().filter(x => x.checked)) {
+      const gi = +b.dataset.g, l = groups[gi], main = $('dlg').querySelector(`input[name="mm${gi}"]:checked`).value;
+      const [entry, r, p] = mergePlan(main, l.map(([id]) => id));
+      put.push(entry); rm.push(...r); prev.push(...p);
+    }
+    if (!put.length) return;
+    Store.putMany(put); Store.removeMany(rm); closeDlg();
+    toast(`Połączono ${put.length} ${plural(put.length)} w pojedyncze rekordy`, () => Store.putMany(prev));
+  };
 }
 
 /* ---------- RAWG: Metascore, ocena graczy, gatunki ---------- */
@@ -846,7 +954,7 @@ function ggPaste() {
 
 function ggPreview(rows) {
   const all = Store.list();
-  const byGg = new Map(all.filter(([, g]) => g.ggId).map(([id, g]) => [String(g.ggId), id]));
+  const byGg = new Map(all.flatMap(([id, g]) => [g.ggId, ...(g.ggIds || [])].filter(Boolean).map(x => [String(x), id])));
   const idx = titleIndex(all);
   const plan = rows.map(r => ({ r: { ...r, title: ggClean(r.title) }, stores: [...new Set((r.stores || []).map(ggStore))], id: byGg.get(String(r.ggId)) || matchTitle(idx, r.title, ggPlatform(r)) || null }));
   const storeCount = {};
@@ -876,6 +984,7 @@ function ggPreview(rows) {
   $('ggGo').onclick = () => {
     const def = $('ggSt').value, out = [];
     // odczyt przed zamknięciem okna
+    const acc = new Map();
     for (const { r, stores, id } of sel()) {
       const st = ggStatus(r.tags || []);
       const extra = (r.tags || []).filter(t => !ggStatus([t]));
@@ -884,8 +993,9 @@ function ggPreview(rows) {
       const hrs = Math.round(Object.values(r.playtime || {}).reduce((a, b) => a + (Number(b) || 0), 0) * 10) / 10 || null;
       const d0 = r.details, det = d0 ? { scores: { meta: d0.meta ?? null, metaUser: d0.metaUser ?? null, oc: d0.oc ?? null, steam: d0.steam || '' }, hltb: d0.hltb || {} } : null;
       if (id) {
-        const g = Store.get(id);
-        const n = { ...g, ggId: r.ggId, stores: [...new Set([...(g.stores || []), ...stores])] };
+        const g = acc.get(id) || Store.get(id);
+        const n = { ...g, ggId: g.ggId || r.ggId, ggIds: [...new Set([...(g.ggIds || []), g.ggId, r.ggId].filter(Boolean).map(String))], stores: [...new Set([...(g.stores || []), ...stores])] };
+        const rp = ggPlatform(r); if (!platsOf(n).includes(rp) && !(pcLike(rp) && platsOf(n).some(pcLike))) n.platforms = [...platsOf(n), rp];
         const over = $('ggOver').value;
         if (st && st !== g.status && (over === 'always' || (over === 'backlog' && g.status === 'backlog'))) n.status = st;
         if (!n.rating && rating) n.rating = rating;
@@ -893,8 +1003,8 @@ function ggPreview(rows) {
         if (extra.length) n.ggTags = extra;
         let m = n;
         for (const [store, h] of Object.entries(r.playtime || {})) m = addPt(m, store, Number(h));
-        if (det) { m.scores = det.scores; m.hltb = det.hltb; m.ggSlug = r.slug; }
-        out.push([id, m]);
+        if (det) { m.scores = det.scores; m.hltb = det.hltb; m.ggSlug = m.ggSlug || r.slug; }
+        acc.set(id, m);
       } else {
         out.push([Store.newId(), {
           title: r.title, platform: ggPlatform(r), format: 'Cyfrowa', stores, status: st || def,
@@ -903,6 +1013,7 @@ function ggPreview(rows) {
         }]);
       }
     }
+    out.push(...acc.entries());
     Store.putMany(repairDupHours(idx, out)); closeDlg(); toast(`Zaimportowano ${out.length} gier z GG.deals`);
   };
 }
@@ -949,15 +1060,18 @@ function exoPreview(rows) {
   $('exX').onclick = closeDlg;
   $('exGo').onclick = () => {
     const out = [], dt = ts => { if (!ts) return ''; const d = new Date(ts * 1000); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+    const acc = new Map();
     for (const x of matched) {
-      const g = Store.get(x.id);
+      const g = acc.get(x.id) || Store.get(x.id);
       let n = { ...g };
+      if (!platsOf(n).includes(x.plat)) n.platforms = [...platsOf(n), x.plat];
       for (const r of x.rows) n = addPt(n, r.env, Math.round((r.minutes || 0) / 6) / 10);
       if (x.last && dt(x.last) > (n.lastPlayed || '')) n.lastPlayed = dt(x.last);
       const ach = x.rows.filter(r => r.awards && r.awards[1]).map(r => r.awards);
-      if (ach.length) n.achievements = ach.reduce((a, b) => [a[0] + b[0], a[1] + b[1]], [0, 0]);
-      out.push([x.id, n]);
+      if (ach.length) { const a = ach.reduce((p, q) => [p[0] + q[0], p[1] + q[1]], [0, 0]); n.achievements = acc.has(x.id) && g.achievements ? [g.achievements[0] + a[0], g.achievements[1] + a[1]] : a; }
+      acc.set(x.id, n);
     }
+    out.push(...acc.entries());
     const st = $('exSt') ? $('exSt').value : 'played';
     for (const x of fresh.length ? pick() : []) {
       const ach = x.rows.filter(r => r.awards && r.awards[1]).map(r => r.awards);
@@ -1021,7 +1135,7 @@ document.body.addEventListener('click', e => {
     if (b.dataset.a === 'up' || b.dataset.a === 'down') { moveNext(id, b.dataset.a === 'up' ? -1 : 1); return; }
     if (b.dataset.a === 'unq') { removeNext(id); toast('Usunięto z Play Next'); return; }
     if (b.dataset.a === 'start') { g.status = 'playing'; g.started = today(); g.finished = ''; const wasQ = g.next; delete g.next; saveGame(id, g, old); if (wasQ) { const q = queue().map(([x]) => x); if (q.length) renumber(q); } }
-    else if (b.dataset.a === 'fin') { g.status = 'completed'; g.finished = today(); if (!g.started) g.started = today(); saveGame(id, g, old, 'Gratulacje! „' + g.title + '” ukończona'); }
+    else if (b.dataset.a === 'fin') { setTimeout(() => offerMerge(id), 50); g.status = 'completed'; g.finished = today(); if (!g.started) g.started = today(); saveGame(id, g, old, 'Gratulacje! „' + g.title + '” ukończona'); }
     else if (b.dataset.a === 'shelve') { g.status = 'shelved'; saveGame(id, g, old); }
     else if (b.dataset.a === 'drop') { g.status = 'abandoned'; g.finished = today(); saveGame(id, g, old); }
     else gameForm(id);
