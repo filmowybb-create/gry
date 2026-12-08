@@ -145,13 +145,15 @@ function renderShelf() {
   const counts = { all: all.length, next: qn.length }; for (const k in ST) counts[k] = all.filter(([, g]) => g.status === k).length;
   $('tabs').innerHTML = [['all', 'Wszystkie'], ['next', 'Play Next'], ...Object.entries(ST)].map(([k, l]) => `<button aria-pressed="${filter === k}" data-f="${k}">${l}<span class="n">${counts[k]}</span></button>`).join('');
 
-  const q = norm($('q').value), pf = $('pf').value, sf = $('sf').value, so = $('sort').value, gf = $('genre').value;
+  const q = norm($('q').value), pf = $('pf').value, sf = $('sf').value, so = $('sort').value, gf = $('genre').value, ff = $('fmt').value;
+  const fc = {}; all.forEach(([, g]) => { const f = g.format || 'bez formatu'; fc[f] = (fc[f] || 0) + 1; });
+  $('fmt').innerHTML = '<option value="">Wszystkie formaty</option>' + [...FORMATS.filter(f => fc[f]), ...Object.keys(fc).filter(f => !FORMATS.includes(f)).sort()].map(f => `<option value="${esc(f)}" ${f === ff ? 'selected' : ''}>${esc(f)} (${fc[f]})</option>`).join('');
   const gc = {}; all.forEach(([, g]) => genresOf(g).forEach(x => gc[x] = (gc[x] || 0) + 1));
   $('genre').innerHTML = '<option value="">Wszystkie gatunki</option>' + Object.entries(gc).sort((a, b) => a[0].localeCompare(b[0], 'pl')).map(([x, n]) => `<option value="${esc(x)}" ${x === gf ? 'selected' : ''}>${esc(x)} (${n})</option>`).join('');
 
   const stores = [...new Set(all.flatMap(([, g]) => storesOf(g)))].sort();
   $('sf').innerHTML = '<option value="">Wszystkie sklepy</option>' + stores.map(s => `<option ${s === sf ? 'selected' : ''}>${esc(s)}</option>`).join('');
-  const list = all.filter(([, g]) => (filter === 'all' || (filter === 'next' ? g.next : g.status === filter)) && (!pf || platsOf(g).includes(pf)) && (!sf || storesOf(g).includes(sf)) && (!gf || genresOf(g).includes(gf)) && (!q || norm(g.title + ' ' + (g.notes || '') + ' ' + (g.familyOwner || '') + ' ' + ((g.rawg || {}).genres || []).join(' ')).includes(q)));
+  const list = all.filter(([, g]) => (filter === 'all' || (filter === 'next' ? g.next : g.status === filter)) && (!pf || platsOf(g).includes(pf)) && (!sf || storesOf(g).includes(sf)) && (!gf || genresOf(g).includes(gf)) && (!ff || (g.format || 'bez formatu') === ff) && (!q || norm(g.title + ' ' + (g.notes || '') + ' ' + (g.familyOwner || '') + ' ' + ((g.rawg || {}).genres || []).join(' ')).includes(q)));
   const by = {
     upd: (a, b) => (b.updated || 0) - (a.updated || 0), title: (a, b) => a.title.localeCompare(b.title, 'pl'),
     pri: (a, b) => (!!b.priority - !!a.priority) || a.title.localeCompare(b.title, 'pl'), hours: (a, b) => (b.hours || 0) - (a.hours || 0),
@@ -162,7 +164,7 @@ function renderShelf() {
   }[so];
   list.sort((a, b) => filter === 'next' ? a[1].next - b[1].next : by(a[1], b[1]));
   curList = list.map(([id]) => id);
-  const nf = [pf, sf, gf].filter(Boolean).length + (so !== 'upd' ? 1 : 0);
+  const nf = [pf, sf, gf, ff].filter(Boolean).length + (so !== 'upd' ? 1 : 0);
   $('fBtn').textContent = nf ? `Filtry (${nf})` : 'Filtry';
   $('count').textContent = list.length === all.length ? `${all.length} ${plural(all.length).replace('grę', 'gra')} na półce` : `${list.length} z ${all.length}`;
   $('vGrid').setAttribute('aria-pressed', viewMode === 'grid'); $('vList').setAttribute('aria-pressed', viewMode === 'list');
@@ -1271,7 +1273,7 @@ document.body.addEventListener('keydown', e => {
   const o = e.target.closest && e.target.closest('[data-open],[data-ev]');
   if (o && e.target === o && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); o.click(); }
 });
-['q', 'pf', 'sf', 'sort', 'genre'].forEach(i => $(i).addEventListener('input', () => { shown = PAGE; render(); }));
+['q', 'pf', 'sf', 'sort', 'genre', 'fmt'].forEach(i => $(i).addEventListener('input', () => { shown = PAGE; render(); }));
 $('jYear').addEventListener('input', render);
 $('sYear').addEventListener('input', () => { sMonth = null; render(); });
 $('fBtn').onclick = () => { const t = document.querySelector('.tools'), o = !t.classList.contains('open'); t.classList.toggle('open', o); $('fBtn').setAttribute('aria-expanded', o); };
