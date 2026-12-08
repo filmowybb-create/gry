@@ -99,7 +99,8 @@ function moveNext(id, dir) {
 }
 
 /* ---------- nawigacja ---------- */
-const VIEWS = ['polka', 'dziennik', 'statystyki'];
+const VIEWS = ['polka', 'listy', 'dziennik', 'statystyki'];
+let curListId = null;
 function route() {
   const v = (location.hash || '#polka').slice(1);
   curView = VIEWS.includes(v) ? v : 'polka';
@@ -112,6 +113,7 @@ window.addEventListener('hashchange', () => { route(); window.scrollTo(0, 0); })
 function render() {
   if (curView === 'dziennik') renderJournal();
   else if (curView === 'statystyki') renderStats();
+  else if (curView === 'listy') renderLists();
   else renderShelf();
 }
 
@@ -143,18 +145,13 @@ function renderShelf() {
   const counts = { all: all.length, next: qn.length }; for (const k in ST) counts[k] = all.filter(([, g]) => g.status === k).length;
   $('tabs').innerHTML = [['all', 'Wszystkie'], ['next', 'Play Next'], ...Object.entries(ST)].map(([k, l]) => `<button aria-pressed="${filter === k}" data-f="${k}">${l}<span class="n">${counts[k]}</span></button>`).join('');
 
-  const q = norm($('q').value), pf = $('pf').value, sf = $('sf').value, so = $('sort').value, gf = $('genre').value, lf = $('lf').value;
+  const q = norm($('q').value), pf = $('pf').value, sf = $('sf').value, so = $('sort').value, gf = $('genre').value;
   const gc = {}; all.forEach(([, g]) => genresOf(g).forEach(x => gc[x] = (gc[x] || 0) + 1));
   $('genre').innerHTML = '<option value="">Wszystkie gatunki</option>' + Object.entries(gc).sort((a, b) => a[0].localeCompare(b[0], 'pl')).map(([x, n]) => `<option value="${esc(x)}" ${x === gf ? 'selected' : ''}>${esc(x)} (${n})</option>`).join('');
-  const ls = Store.lists(), lc = {}; all.forEach(([, g]) => (g.lists || []).forEach(x => lc[x] = (lc[x] || 0) + 1));
-  $('lf').innerHTML = '<option value="">Wszystkie listy</option>' + ls.map(([id, l]) => `<option value="${esc(id)}" ${id === lf ? 'selected' : ''}>${esc(l.name)} (${lc[id] || 0})</option>`).join('');
-  if (lf && !ls.some(([id]) => id === lf)) $('lf').value = '';
-  const curL = ls.find(([id]) => id === $('lf').value);
-  $('listBar').hidden = !curL;
-  if (curL) $('listName').textContent = curL[1].name;
+
   const stores = [...new Set(all.flatMap(([, g]) => storesOf(g)))].sort();
   $('sf').innerHTML = '<option value="">Wszystkie sklepy</option>' + stores.map(s => `<option ${s === sf ? 'selected' : ''}>${esc(s)}</option>`).join('');
-  const list = all.filter(([, g]) => (filter === 'all' || (filter === 'next' ? g.next : g.status === filter)) && (!pf || platsOf(g).includes(pf)) && (!sf || storesOf(g).includes(sf)) && (!gf || genresOf(g).includes(gf)) && (!$('lf').value || (g.lists || []).includes($('lf').value)) && (!q || norm(g.title + ' ' + (g.notes || '') + ' ' + (g.familyOwner || '') + ' ' + ((g.rawg || {}).genres || []).join(' ')).includes(q)));
+  const list = all.filter(([, g]) => (filter === 'all' || (filter === 'next' ? g.next : g.status === filter)) && (!pf || platsOf(g).includes(pf)) && (!sf || storesOf(g).includes(sf)) && (!gf || genresOf(g).includes(gf)) && (!q || norm(g.title + ' ' + (g.notes || '') + ' ' + (g.familyOwner || '') + ' ' + ((g.rawg || {}).genres || []).join(' ')).includes(q)));
   const by = {
     upd: (a, b) => (b.updated || 0) - (a.updated || 0), title: (a, b) => a.title.localeCompare(b.title, 'pl'),
     pri: (a, b) => (!!b.priority - !!a.priority) || a.title.localeCompare(b.title, 'pl'), hours: (a, b) => (b.hours || 0) - (a.hours || 0),
@@ -165,7 +162,7 @@ function renderShelf() {
   }[so];
   list.sort((a, b) => filter === 'next' ? a[1].next - b[1].next : by(a[1], b[1]));
   curList = list.map(([id]) => id);
-  const nf = [pf, sf, gf, $('lf').value].filter(Boolean).length + (so !== 'upd' ? 1 : 0);
+  const nf = [pf, sf, gf].filter(Boolean).length + (so !== 'upd' ? 1 : 0);
   $('fBtn').textContent = nf ? `Filtry (${nf})` : 'Filtry';
   $('count').textContent = list.length === all.length ? `${all.length} ${plural(all.length).replace('grę', 'gra')} na półce` : `${list.length} z ${all.length}`;
   $('vGrid').setAttribute('aria-pressed', viewMode === 'grid'); $('vList').setAttribute('aria-pressed', viewMode === 'list');
@@ -205,7 +202,7 @@ function addToList(lid, ids) {
   Store.putMany(ids.filter(id => Store.get(id)).map(id => { const g = Store.get(id); return [id, { ...g, lists: [...new Set([...(g.lists || []), lid])] }]; }));
 }
 function listDialog() {
-  const lid = $('lf').value, l = Store.lists().find(([id]) => id === lid);
+  const lid = curListId, l = Store.lists().find(([id]) => id === lid);
   if (!l) return;
   const n = Store.list().filter(([, g]) => (g.lists || []).includes(lid)).length;
   openDlg(`<h2>Lista „${esc(l[1].name)}”</h2>
@@ -219,7 +216,7 @@ function listDialog() {
     if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Na pewno usunąć listę?'; return; }
     const prev = Store.list().filter(([, g]) => (g.lists || []).includes(lid));
     Store.putMany(prev.map(([id, g]) => [id, { ...g, lists: g.lists.filter(x => x !== lid) }]));
-    Store.removeList(lid); $('lf').value = ''; closeDlg();
+    Store.removeList(lid); curListId = null; closeDlg();
     toast(`Usunięto listę „${l[1].name}”`, () => { Store.putList(lid, l[1].name); Store.putMany(prev); });
   };
 }
@@ -278,6 +275,57 @@ $('selAll').onclick = () => { curList.forEach(id => selected.add(id)); render();
 $('selNone').onclick = () => { selected.clear(); render(); };
 $('selDone').onclick = () => setSelecting(false);
 $('selBtn').onclick = () => setSelecting(!selecting);
+
+
+/* ---------- widok: listy ---------- */
+function newListDialog(after) {
+  openDlg(`<h2>Nowa lista</h2><div class="f"><label class="w">Nazwa listy<input id="nlName" type="text" maxlength="60" placeholder="np. Kooperacja, Na podróż, Krótkie na wieczór"></label></div>
+    <div class="dbtn"><span></span><span><button id="nlX">Anuluj</button><button class="pri" id="nlGo">Utwórz</button></span></div>`);
+  $('nlX').onclick = closeDlg;
+  const go = () => { const id = newList($('nlName').value); if (!id) return; closeDlg(); after ? after(id) : (curListId = id, render()); };
+  $('nlGo').onclick = go; $('nlName').onkeydown = ev => { if (ev.key === 'Enter') go(); };
+}
+function renderLists() {
+  const all = Store.list(), ls = Store.lists();
+  if (curListId && !ls.some(([id]) => id === curListId)) curListId = null;
+  const members = lid => all.filter(([, g]) => (g.lists || []).includes(lid));
+  if (!curListId) {
+    $('listsWrap').innerHTML = `<div class="head"><h2>Listy</h2><button class="pri" id="lNew">+ Nowa lista</button></div>
+      <p class="mut lead">Własne zestawy gier, np. do kooperacji, na podróż albo na krótkie wieczory. Gry dodajesz tutaj, w edycji gry albo hurtowo na półce („Zaznacz” → „Do listy…”).</p>
+      ${ls.length ? `<div class="lcards">${ls.map(([lid, l]) => {
+        const m = members(lid), done = m.filter(([, g]) => FINISHED.includes(g.status)).length;
+        const h = Math.round(m.filter(([, g]) => !FINISHED.includes(g.status)).reduce((a, [, g]) => a + ((g.hltb || {}).main || 0), 0));
+        return `<button type="button" class="lcard" data-list="${esc(lid)}">
+          <span class="coll">${m.slice(0, 4).map(([, g]) => `<span class="cv">${thumb(g)}</span>`).join('') || '<span class="cv"><span class="ph">+</span></span>'}</span>
+          <b>${esc(l.name)}</b><small>${m.length} ${plural(m.length).replace('grę', 'gra')}${m.length ? ' · ukończone ' + done : ''}${h ? ' · zostało ok. ' + h + ' h' : ''}</small></button>`;
+      }).join('')}</div>` : '<div class="empty">Nie masz jeszcze list. Kliknij „+ Nowa lista”.</div>'}`;
+    $('lNew').onclick = () => newListDialog();
+    return;
+  }
+  const l = ls.find(([id]) => id === curListId)[1], m = members(curListId);
+  m.sort((a, b) => (FINISHED.includes(a[1].status) - FINISHED.includes(b[1].status)) || (ST_RANK[b[1].status] || 0) - (ST_RANK[a[1].status] || 0) || a[1].title.localeCompare(b[1].title, 'pl'));
+  const done = m.filter(([, g]) => FINISHED.includes(g.status)).length;
+  const h = Math.round(m.filter(([, g]) => !FINISHED.includes(g.status)).reduce((a, [, g]) => a + ((g.hltb || {}).main || 0), 0));
+  $('listsWrap').innerHTML = `<button class="ghost back" id="lBack">← Wszystkie listy</button>
+    <div class="head"><h2>${esc(l.name)}</h2><button class="ghost" id="lEdit">Zmień nazwę / usuń</button></div>
+    <div class="lprog"><div class="stack"><i style="width:${m.length ? done / m.length * 100 : 0}%;background:var(--s-completed)"></i></div>
+      <span class="mut">${m.length} ${plural(m.length).replace('grę', 'gra')} · ukończone ${done}${h ? ' · do przejścia ok. ' + h + ' h wg HLTB' : ''}</span></div>
+    <div class="ladd"><input id="lSearch" type="search" placeholder="Dodaj grę z półki – wpisz tytuł…" autocomplete="off"><div class="sug" id="lSug" hidden></div></div>
+    ${m.length ? `<div class="llist">${m.map(([id, g]) => `<div class="ev" tabindex="0" data-open="${esc(id)}"><div class="cv">${thumb(g)}</div>
+      <div><b>${esc(g.title)}</b><small>${esc(pfText(g))}${g.hours ? ' · ' + esc(g.hours) + ' h' : ''}${(g.hltb || {}).main ? ' · HLTB ' + esc(g.hltb.main) + ' h' : ''}</small></div>
+      <span class="what">${stLabel(g.status)}</span><button type="button" class="ghost x" data-unlist="${esc(id)}" aria-label="Usuń z listy" title="Usuń z listy">✕</button></div>`).join('')}</div>`
+      : '<div class="empty">Lista jest pusta – dodaj gry wyszukiwarką powyżej albo na półce („Zaznacz” → „Do listy…”).</div>'}`;
+  $('lBack').onclick = () => { curListId = null; render(); };
+  $('lEdit').onclick = listDialog;
+  const inp = $('lSearch'), sug = $('lSug');
+  inp.oninput = () => {
+    const q = norm(inp.value);
+    if (q.length < 2) { sug.hidden = true; return; }
+    const hits = all.filter(([, g]) => !(g.lists || []).includes(curListId) && norm(g.title).includes(q)).slice(0, 8);
+    sug.hidden = false;
+    sug.innerHTML = hits.length ? hits.map(([id, g]) => `<button type="button" class="sg" data-addl="${esc(id)}"><span class="sgi">${cover(g)}</span><span class="sgt"><b>${esc(g.title)}</b><small>${esc(pfText(g))} · ${esc(ST[g.status] || g.status)}</small></span></button>`).join('') : '<p class="mut">Brak takiej gry na półce.</p>';
+  };
+}
 
 /* ---------- dziennik ---------- */
 const EV = {
@@ -1209,6 +1257,9 @@ document.body.addEventListener('click', e => {
   }
   const f = e.target.closest('[data-f]'); if (f) { filter = f.dataset.f; shown = PAGE; render(); return; }
   const j = e.target.closest('[data-j]'); if (j) { const a = j.dataset.j; jOn.has(a) ? jOn.delete(a) : jOn.add(a); if (!jOn.size) jOn.add(a); render(); return; }
+  const lc = e.target.closest('[data-list]'); if (lc) { curListId = lc.dataset.list; render(); window.scrollTo(0, 0); return; }
+  const ul = e.target.closest('[data-unlist]'); if (ul) { e.stopPropagation(); const id = ul.dataset.unlist, g = Store.get(id), lid = curListId; Store.put(id, { ...g, lists: (g.lists || []).filter(x => x !== lid) }); toast(`Usunięto „${g.title}” z listy`, () => Store.put(id, g)); return; }
+  const al = e.target.closest('[data-addl]'); if (al) { const id = al.dataset.addl; addToList(curListId, [id]); const s = $('lSearch'); if (s) { s.value = ''; s.focus(); } return; }
   const mb = e.target.closest('[data-m]'); if (mb) { const i = +mb.dataset.m; sMonth = sMonth === i ? null : i; render(); return; }
   if (e.target.id === 'dlAll') { sMonth = null; render(); return; }
   const ev = e.target.closest('[data-ev]'); if (ev) { editEvent(ev.dataset.ev, ev.dataset.src, ev.dataset.k, ev.dataset.d); return; }
@@ -1220,13 +1271,11 @@ document.body.addEventListener('keydown', e => {
   const o = e.target.closest && e.target.closest('[data-open],[data-ev]');
   if (o && e.target === o && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); o.click(); }
 });
-['q', 'pf', 'sf', 'sort', 'genre', 'lf'].forEach(i => $(i).addEventListener('input', () => { shown = PAGE; render(); }));
+['q', 'pf', 'sf', 'sort', 'genre'].forEach(i => $(i).addEventListener('input', () => { shown = PAGE; render(); }));
 $('jYear').addEventListener('input', render);
 $('sYear').addEventListener('input', () => { sMonth = null; render(); });
 $('fBtn').onclick = () => { const t = document.querySelector('.tools'), o = !t.classList.contains('open'); t.classList.toggle('open', o); $('fBtn').setAttribute('aria-expanded', o); };
 const setView = v => { viewMode = v; try { localStorage.setItem('gry-view', v); } catch (_) { } render(); };
-$('listEdit').onclick = listDialog;
-$('listClose').onclick = () => { $('lf').value = ''; render(); };
 $('vGrid').onclick = () => setView('grid'); $('vList').onclick = () => setView('list');
 
 Store.on(() => { render(); if (Store.local.dirty) scheduleSync(); });
