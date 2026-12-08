@@ -101,6 +101,8 @@ function moveNext(id, dir) {
 /* ---------- nawigacja ---------- */
 const VIEWS = ['polka', 'listy', 'dziennik', 'statystyki'];
 let curListId = null;
+const stHidden = new Set();
+try { JSON.parse(localStorage.getItem('gry-sthidden') || '[]').forEach(x => stHidden.add(x)); } catch (_) { }
 function route() {
   const v = (location.hash || '#polka').slice(1);
   curView = VIEWS.includes(v) ? v : 'polka';
@@ -444,9 +446,30 @@ function renderStats() {
       <span class="what">${stLabel(g.status)}</span></div>`).join('');
 
   const sc = Object.keys(ST).map(s => [s, all.filter(([, g]) => g.status === s).length]).filter(x => x[1]);
-  const tot = Math.max(1, all.length);
-  $('stStack').innerHTML = `<div class="stack">${sc.map(([s, n]) => `<i style="width:${n / tot * 100}%;background:var(--s-${s})" title="${ST[s]}: ${n}"></i>`).join('')}</div>
-    <div class="legend">${sc.map(([s, n]) => stLabel(s, ST[s] + ' ' + n)).join('')}</div>`;
+  const vis = sc.filter(([s]) => !stHidden.has(s)), tot = Math.max(1, vis.reduce((a, [, n]) => a + n, 0));
+  $('stStack').innerHTML = `<div class="stack">${vis.map(([s, n]) => `<i style="width:${n / tot * 100}%;background:var(--s-${s})" title="${ST[s]}: ${n} (${Math.round(n / tot * 100)}%)"></i>`).join('')}</div>
+    <div class="legend">${sc.map(([s, n]) => `<button type="button" class="lg" data-sth="${s}" aria-pressed="${!stHidden.has(s)}" title="Pokaż / ukryj">${stLabel(s, ST[s] + ' ' + n + (stHidden.has(s) ? '' : ' · ' + Math.round(n / tot * 100) + '%'))}</button>`).join('')}</div>
+    ${stHidden.size ? `<p class="mut" style="font-size:12px;margin:8px 0 0">Ukryte statusy nie liczą się do procentów. <button type="button" class="linkb" data-sth="__all">Pokaż wszystkie</button></p>` : '<p class="mut" style="font-size:12px;margin:8px 0 0">Kliknij status, żeby go ukryć.</p>'}`;
+
+  // moje oceny (1–10)
+  const rated = all.filter(([, g]) => Number(g.rating) > 0);
+  if (!rated.length) $('stRate').innerHTML = '<p class="mut">Nie oceniłeś jeszcze żadnej gry. Ocenę 1–10 wpiszesz w edycji gry (pole „Ocena”).</p>';
+  else {
+    const avg = rated.reduce((a, [, g]) => a + Number(g.rating), 0) / rated.length;
+    const dist = Array(10).fill(0); rated.forEach(([, g]) => dist[Math.min(10, Math.max(1, Math.round(g.rating))) - 1]++);
+    const dmx = Math.max(1, ...dist);
+    const withMc = rated.filter(([, g]) => (g.scores || {}).meta);
+    const diff = withMc.length ? withMc.reduce((a, [, g]) => a + (g.rating * 10 - g.scores.meta), 0) / withMc.length : null;
+    const top = rated.slice().sort((a, b) => b[1].rating - a[1].rating || a[1].title.localeCompare(b[1].title, 'pl')).slice(0, 5);
+    const yrR = rated.filter(([, g]) => (g.finished || '').startsWith(yr));
+    $('stRate').innerHTML = `<div class="rgrid"><div>
+        <div class="big-num">${avg.toFixed(1).replace('.', ',')}<span class="mut" style="font-size:16px;font-weight:600"> / 10</span></div>
+        <p class="mut" style="font-size:13px;margin:4px 0 0">średnia z ${rated.length} ${plural(rated.length)}${yrR.length ? ` · ukończone w ${yr}: ${(yrR.reduce((a, [, g]) => a + Number(g.rating), 0) / yrR.length).toFixed(1).replace('.', ',')}` : ''}</p>
+        ${diff != null ? `<p class="mut" style="font-size:13px;margin:4px 0 0">Względem Metascore (${withMc.length} gier): oceniasz średnio o ${Math.abs(diff).toFixed(0)} pkt ${diff >= 0 ? 'wyżej' : 'niżej'} niż krytycy</p>` : ''}
+        <p style="font-size:13px;margin:12px 0 0;font-weight:600">Najwyżej ocenione</p>
+        <ul class="short">${top.map(([id, g]) => `<li data-open="${esc(id)}"><span>${esc(g.title)}</span><span>${esc(g.rating)} / 10</span></li>`).join('')}</ul></div>
+      <div class="rdist">${dist.map((v, i) => `<div class="col"><b>${v || ''}</b><div class="bar-y" style="height:${v / dmx * 100}%;background:var(--s-maxed)"></div><span>${i + 1}</span></div>`).join('')}</div></div>`;
+  }
 
   const byPf = {}; all.forEach(([, g]) => platsOf(g).forEach(p => byPf[p] = (byPf[p] || 0) + 1));
   $('stPf').innerHTML = hbars(Object.entries(byPf).sort((a, b) => b[1] - a[1]).map(([p, n]) => [p, n, col(p)]));
@@ -1262,6 +1285,7 @@ document.body.addEventListener('click', e => {
   const lc = e.target.closest('[data-list]'); if (lc) { curListId = lc.dataset.list; render(); window.scrollTo(0, 0); return; }
   const ul = e.target.closest('[data-unlist]'); if (ul) { e.stopPropagation(); const id = ul.dataset.unlist, g = Store.get(id), lid = curListId; Store.put(id, { ...g, lists: (g.lists || []).filter(x => x !== lid) }); toast(`Usunięto „${g.title}” z listy`, () => Store.put(id, g)); return; }
   const al = e.target.closest('[data-addl]'); if (al) { const id = al.dataset.addl; addToList(curListId, [id]); const s = $('lSearch'); if (s) { s.value = ''; s.focus(); } return; }
+  const sth = e.target.closest('[data-sth]'); if (sth) { const k = sth.dataset.sth; if (k === '__all') stHidden.clear(); else stHidden.has(k) ? stHidden.delete(k) : stHidden.add(k); try { localStorage.setItem('gry-sthidden', JSON.stringify([...stHidden])); } catch (_) { } render(); return; }
   const mb = e.target.closest('[data-m]'); if (mb) { const i = +mb.dataset.m; sMonth = sMonth === i ? null : i; render(); return; }
   if (e.target.id === 'dlAll') { sMonth = null; render(); return; }
   const ev = e.target.closest('[data-ev]'); if (ev) { editEvent(ev.dataset.ev, ev.dataset.src, ev.dataset.k, ev.dataset.d); return; }
