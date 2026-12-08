@@ -6,7 +6,8 @@ function polkaExport() {
   const host = location.hostname;
   const isGG = /(^|\.)gg\.deals$/.test(host) && /\/collection\//.test(location.pathname);
   const isExo = /(^|\.)exophase\.com$/.test(host) && /^\/user\//.test(location.pathname);
-  if (!isGG && !isExo) { alert('Otwórz swoją kolekcję na gg.deals albo swój profil na exophase.com i kliknij zakładkę jeszcze raz.'); return; }
+  const gameM = /(^|\.)gg\.deals$/.test(host) && location.pathname.match(/\/game\/([^/]+)\/?$/);
+  if (!isGG && !isExo && !gameM) { alert('Otwórz swoją kolekcję lub stronę gry na gg.deals albo swój profil na exophase.com i kliknij zakładkę jeszcze raz.'); return; }
 
   const box = document.createElement('div');
   box.id = 'polka-export';
@@ -38,6 +39,35 @@ function polkaExport() {
     };
     close.onclick = () => box.remove();
     box.append(ta, copy, close);
+  }
+
+
+  /* ---------- GG.deals: strona jednej gry – dane od razu do aplikacji ---------- */
+  if (gameM) {
+    const APP = 'https://filmowybb-create.github.io/gry/';
+    const q = x => document.querySelector(x);
+    const hl = {};
+    document.querySelectorAll('#game-hltb .how-long-to-beat-single').forEach(e => { hl[txt(e.querySelector('.title'))] = hrs(txt(e.querySelector('.value'))); });
+    const st = q('.game-info-steam-score-section');
+    const h1 = q('h1');
+    const data = {
+      source: 'gg.deals-game', slug: gameM[1], title: h1 ? txt(h1).replace(/\s*(CD Key|Key|Steam Key)\s*$/i, '') : document.title,
+      details: {
+        meta: num(txt(q('.game-score-meta-value.game-score-square'))), metaUser: num(txt(q('.game-score-meta-value.game-score-circle'))),
+        oc: num(txt(q('.opencritic-score'))), steam: st ? txt(st).replace(/^Steam:\s*/i, '') : '',
+        hltb: { main: hl['Main Story'] || null, extra: hl['Main + Extra'] || null, comp: hl['Completionist'] || null },
+      },
+    };
+    try { const c = JSON.parse(localStorage.getItem('polka-gg-details') || '{}'); c[data.slug] = { ...data.details, ts: Date.now() }; localStorage.setItem('polka-gg-details', JSON.stringify(c)); } catch (_) { }
+    const url = APP + '#gg1=' + encodeURIComponent(JSON.stringify(data));
+    const w = window.open(url, 'polka-gier');
+    status(w ? 'Wysłano dane „' + data.title + '” do Półki gier.' : 'Przeglądarka zablokowała otwarcie aplikacji – kliknij poniżej.');
+    const a = el('a', 'Otwórz w Półce gier', 'display:inline-block;font:600 16px system-ui;padding:10px 18px;border-radius:10px;background:#e3412b;color:#fff;text-decoration:none;margin-right:8px');
+    a.href = url; a.target = 'polka-gier';
+    const close = btn('Zamknij'); close.onclick = () => box.remove();
+    box.append(a, close);
+    if (w) setTimeout(() => box.remove(), 4000);
+    return;
   }
 
   /* ---------- Exophase ---------- */

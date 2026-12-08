@@ -98,12 +98,53 @@ function moveNext(id, dir) {
   [q[i], q[j]] = [q[j], q[i]]; renumber(q);
 }
 
+
+/* ---------- dane jednej gry z GG.deals (zakładka na stronie gry otwiera aplikację z #gg1=…) ---------- */
+function applyGgGame(d) {
+  const det = d.details || {};
+  const patch = g => ({ ...g, ggSlug: g.ggSlug || d.slug,
+    scores: { ...(g.scores || {}), meta: det.meta ?? (g.scores || {}).meta ?? null, metaUser: det.metaUser ?? (g.scores || {}).metaUser ?? null, oc: det.oc ?? (g.scores || {}).oc ?? null, steam: det.steam || (g.scores || {}).steam || '' },
+    hltb: det.hltb && (det.hltb.main || det.hltb.extra || det.hltb.comp) ? det.hltb : g.hltb });
+  const sum = [det.hltb && det.hltb.main ? 'HLTB ' + det.hltb.main + ' h' : '', det.meta ? 'MC ' + det.meta : '', det.oc ? 'OC ' + det.oc : ''].filter(Boolean).join(', ') || 'brak ocen i HLTB na GG.deals';
+  const all = Store.list();
+  let hit = all.find(([, g]) => g.ggSlug === d.slug);
+  if (!hit) { const k = norm(ggClean(d.title || '')); hit = all.find(([, g]) => norm(ggClean(g.title)) === k); }
+  if (hit) {
+    const [id, g] = hit;
+    Store.put(id, patch(g));
+    toast(`Zaktualizowano „${g.title}”: ${sum}`, () => Store.put(id, g));
+    return;
+  }
+  // nie ma na półce – wybór gry albo dodanie nowej
+  openDlg(`<h2>Dane z GG.deals</h2><p>Nie znalazłem „${esc(d.title)}” na półce (${esc(sum)}).</p>
+    <div class="ladd"><input id="ggPick" type="search" placeholder="Wskaż grę z półki – wpisz tytuł…" autocomplete="off"><div class="sug" id="ggPickSug" hidden></div></div>
+    <div class="dbtn"><button id="ggpX">Anuluj</button><button class="pri" id="ggpAdd">Dodaj jako nową grę</button></div>`);
+  $('ggpX').onclick = closeDlg;
+  $('ggpAdd').onclick = () => { const id = Store.newId(); Store.put(id, patch({ title: d.title, platform: 'PC', format: 'Cyfrowa', status: 'backlog', added: today(), source: 'gg.deals' })); closeDlg(); gameForm(id); };
+  $('ggPick').oninput = () => {
+    const q = norm($('ggPick').value), sug = $('ggPickSug');
+    if (q.length < 2) { sug.hidden = true; return; }
+    const hits = all.filter(([, g]) => norm(g.title).includes(q)).slice(0, 8);
+    sug.hidden = false;
+    sug.innerHTML = hits.map(([id, g]) => `<button type="button" class="sg" data-ggp="${esc(id)}"><span class="sgi">${cover(g)}</span><span class="sgt"><b>${esc(g.title)}</b><small>${esc(pfText(g))}</small></span></button>`).join('') || '<p class="mut">Brak takiej gry.</p>';
+  };
+  $('ggPickSug').onclick = e => { const b = e.target.closest('[data-ggp]'); if (!b) return; const id = b.dataset.ggp, g = Store.get(id); Store.put(id, patch(g)); closeDlg(); toast(`Zaktualizowano „${g.title}”: ${sum}`, () => Store.put(id, g)); };
+}
+function checkIncoming() {
+  const h = location.hash;
+  if (!h.startsWith('#gg1=')) return false;
+  history.replaceState(null, '', location.pathname + location.search + '#polka');
+  try { const d = JSON.parse(decodeURIComponent(h.slice(5))); if (d && d.source === 'gg.deals-game') applyGgGame(d); } catch (e) { toast('Nie udało się odczytać danych z GG.deals'); }
+  return true;
+}
+
 /* ---------- nawigacja ---------- */
 const VIEWS = ['polka', 'listy', 'dziennik', 'statystyki'];
 let curListId = null;
 const stHidden = new Set();
 try { JSON.parse(localStorage.getItem('gry-sthidden') || '[]').forEach(x => stHidden.add(x)); } catch (_) { }
 function route() {
+  checkIncoming();
   const v = (location.hash || '#polka').slice(1);
   curView = VIEWS.includes(v) ? v : 'polka';
   for (const k of VIEWS) $('v-' + k).hidden = k !== curView;
@@ -514,10 +555,12 @@ function details(g) {
   if (rw.rating) rows.push(['RAWG', 'gracze ' + rw.rating + ' / 5' + (rw.ratings ? ' (' + rw.ratings + ' ocen)' : '')]);
   if (rw.genres && rw.genres.length) rows.push(['Gatunki', rw.genres.join(', ')]);
   if (rw.released) rows.push(['Premiera', fmt(rw.released)]);
-  if (!rows.length) return '';
+  const ggUrl = g.ggSlug ? `https://gg.deals/game/${encodeURIComponent(g.ggSlug)}/` : `https://gg.deals/search/?title=${encodeURIComponent(ggClean(g.title))}`;
+  const refresh = `<p class="mut" style="font-size:12.5px;margin:10px 0 0"><a href="${ggUrl}" target="_blank" rel="noopener" class="chip" style="text-decoration:none">Odśwież z GG.deals ↗</a> – otworzy stronę gry na GG.deals; kliknij tam zakładkę „Półka gier – eksport”, a HLTB i oceny wrócą tutaj.</p>`;
+  if (!rows.length) return `<div class="w info"><b>Informacje</b>${refresh}</div>`;
   const link = (g.ggSlug ? ` <a href="https://gg.deals/game/${encodeURIComponent(g.ggSlug)}/" target="_blank" rel="noopener">GG.deals ↗</a>` : '')
     + (rw.slug ? ` <a href="https://rawg.io/games/${encodeURIComponent(rw.slug)}" target="_blank" rel="noopener">RAWG ↗</a>` : '');
-  return `<div class="w info"><b>Informacje</b>${link}<dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div>`;
+  return `<div class="w info"><b>Informacje</b>${link}<dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>${refresh}</div>`;
 }
 
 

@@ -80,6 +80,8 @@ Na GG.deals zakładka pyta o tryb:
 
 Na **exophase.com** (Twój profil) ta sama zakładka pobiera czas gry ze wszystkich platform – także Switcha i Xboxa – datę ostatniej gry i osiągnięcia. Gry, w które grałeś, a których nie ma na półce (np. z Game Pass), możesz dodać, wybierając platformy.
 
+**Jedna gra:** w edycji gry kliknij „Odśwież z GG.deals ↗” – otworzy się strona tej gry na GG.deals. Kliknij tam zakładkę „Półka gier – eksport”: HLTB i oceny tej jednej gry trafią prosto do aplikacji (bez kopiowania i bez pobierania całej kolekcji).
+
 Import możesz powtarzać – gry już będące na półce nie dublują się, tylko dostają aktualne dane. W imporcie z GG.deals wybierasz, co zrobić ze statusami gier, które już są na półce: nie zmieniać (domyślnie), zmienić tylko gry w Backlogu albo nadpisać statusami z GG.deals. Aplikacja zapamiętuje wybór.
 
 ## Oceny z RAWG (Metascore, ocena graczy, gatunki)
