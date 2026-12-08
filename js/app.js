@@ -1,8 +1,8 @@
 /* Półka gier – interfejs */
 'use strict';
 {
-const ST = { backlog: 'Backlog', playing: 'Playing', completed: 'Completed', maxed: 'Maxed', shelved: 'Shelved', retired: 'Retired', abandoned: 'Abandoned' };
-const ST_HINT = { backlog: 'czeka na zagranie', playing: 'gram teraz', completed: 'ukończony główny wątek', maxed: '100%, wszystko zrobione', shelved: 'odłożona, wrócę do niej', retired: 'gra bez końca, z którą skończyłem', abandoned: 'porzucona, nie wrócę' };
+const ST = { backlog: 'Backlog', playing: 'Playing', ongoing: 'Ongoing', completed: 'Completed', maxed: 'Maxed', shelved: 'Shelved', retired: 'Retired', abandoned: 'Abandoned' };
+const ST_HINT = { backlog: 'czeka na zagranie', playing: 'gram teraz', ongoing: 'gra bez końca, wracam od czasu do czasu', completed: 'ukończony główny wątek', maxed: '100%, wszystko zrobione', shelved: 'odłożona, wrócę do niej', retired: 'gra bez końca, z którą skończyłem', abandoned: 'porzucona, nie wrócę' };
 const FINISHED = ['completed', 'maxed'];            // liczą się jako ukończone
 const ENDED = ['completed', 'maxed', 'retired', 'abandoned']; // dostają datę zakończenia
 const PF = { 'PC': '--pc', 'Xbox Series X': '--xbox', 'Nintendo Switch 2': '--switch', 'GeForce Now': '--gfn', 'Inna': '--inna' };
@@ -164,6 +164,14 @@ function render() {
 function renderShelf() {
   const all = Store.list();
   const now = all.filter(([, g]) => g.status === 'playing').sort((a, b) => (a[1].started || '').localeCompare(b[1].started || ''));
+  const rot = all.filter(([, g]) => g.status === 'ongoing').sort((a, b) => (b[1].lastPlayed || '').localeCompare(a[1].lastPlayed || '') || a[1].title.localeCompare(b[1].title, 'pl'));
+  $('rotBand').hidden = !rot.length;
+  $('rotSum').textContent = `W rotacji (${rot.length})`;
+  $('rot').innerHTML = rot.map(([id, g]) => `<div class="big">
+      <div class="th" data-open="${esc(id)}">${thumb(g)}</div>
+      <div class="in"><b data-open="${esc(id)}">${esc(g.title)}</b>
+      <small>${esc(pfText(g))}${g.lastPlayed ? ' · grane ' + fmt(g.lastPlayed) : ''}${g.hours ? ' · ' + esc(g.hours) + ' h' : ''}</small>
+      <div class="acts"><button class="pri" data-a="today" data-id="${esc(id)}">Zagrałem dziś</button><button data-a="retire" data-id="${esc(id)}">Retire</button></div></div></div>`).join('');
   $('nowBand').hidden = !now.length;
   $('now').innerHTML = now.map(([id, g]) => `<div class="big">
       <div class="th" data-open="${esc(id)}">${thumb(g)}</div>
@@ -693,8 +701,8 @@ function gameForm(id) {
     if (n.platforms.length < 2) delete n.platforms;
     if (old && n.hours !== old.hours) n.hoursManual = n.hours != null;
     if (!old && n.hours != null) n.hoursManual = true;
-    if (n.status === 'playing' && !n.started) n.started = today();
-    const wantQ = $('fNext').checked && n.status !== 'playing' && !ENDED.includes(n.status);
+    if ((n.status === 'playing' || n.status === 'ongoing') && !n.started) n.started = today();
+    const wantQ = $('fNext').checked && n.status !== 'playing' && n.status !== 'ongoing' && !ENDED.includes(n.status);
     const gid = id || Store.newId();
     if (ENDED.includes(n.status) && !n.finished) n.finished = today();
     if (!ENDED.includes(n.status) && n.status !== 'playing' && n.finished && old && old.status !== n.status) n.finished = '';
@@ -816,7 +824,7 @@ function repairDupHours(idx, out) {
 
 
 /* ---------- jeden rekord na grę: łączenie rekordów z różnych platform i sklepów ---------- */
-const ST_RANK = { playing: 6, maxed: 5, completed: 5, retired: 4, abandoned: 3, shelved: 2, backlog: 1 };
+const ST_RANK = { playing: 6, ongoing: 5, maxed: 5, completed: 5, retired: 4, abandoned: 3, shelved: 2, backlog: 1 };
 const pickMain = list => list.slice().sort((a, b) => (ST_RANK[b[1].status] || 0) - (ST_RANK[a[1].status] || 0) || (b[1].hours || 0) - (a[1].hours || 0))[0][0];
 function siblings(id, g) {
   const k = norm(ggClean(g.title));
@@ -1318,6 +1326,8 @@ document.body.addEventListener('click', e => {
     if (b.dataset.a === 'unq') { removeNext(id); toast('Usunięto z Play Next'); return; }
     if (b.dataset.a === 'start') { g.status = 'playing'; g.started = today(); g.finished = ''; const wasQ = g.next; delete g.next; saveGame(id, g, old); if (wasQ) { const q = queue().map(([x]) => x); if (q.length) renumber(q); } }
     else if (b.dataset.a === 'fin') { setTimeout(() => offerMerge(id), 50); g.status = 'completed'; g.finished = today(); if (!g.started) g.started = today(); saveGame(id, g, old, 'Gratulacje! „' + g.title + '” ukończona'); }
+    else if (b.dataset.a === 'today') { if (g.lastPlayed === today()) { toast('Dziś już zapisane'); return; } g.lastPlayed = today(); Store.put(id, g); toast(`„${g.title}”: zagrane dziś`, () => Store.put(id, old)); }
+    else if (b.dataset.a === 'retire') { g.status = 'retired'; g.finished = today(); saveGame(id, g, old); }
     else if (b.dataset.a === 'shelve') { g.status = 'shelved'; saveGame(id, g, old); }
     else if (b.dataset.a === 'drop') { g.status = 'abandoned'; g.finished = today(); saveGame(id, g, old); }
     else gameForm(id);
@@ -1345,6 +1355,8 @@ $('jYear').addEventListener('input', render);
 $('sYear').addEventListener('input', () => { sMonth = null; render(); });
 $('fBtn').onclick = () => { const t = document.querySelector('.tools'), o = !t.classList.contains('open'); t.classList.toggle('open', o); $('fBtn').setAttribute('aria-expanded', o); };
 const setView = v => { viewMode = v; try { localStorage.setItem('gry-view', v); } catch (_) { } render(); };
+try { $('rotDet').open = localStorage.getItem('gry-rot') === '1'; } catch (_) { }
+$('rotDet').addEventListener('toggle', () => { try { localStorage.setItem('gry-rot', $('rotDet').open ? '1' : '0'); } catch (_) { } });
 $('vGrid').onclick = () => setView('grid'); $('vList').onclick = () => setView('list');
 
 Store.on(() => { render(); if (Store.local.dirty) scheduleSync(); });
