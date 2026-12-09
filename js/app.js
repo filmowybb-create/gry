@@ -720,10 +720,12 @@ function gameForm(id) {
     if (n.platforms.length < 2) delete n.platforms;
     if (old && n.hours !== old.hours) n.hoursManual = n.hours != null;
     if (!old && n.hours != null) n.hoursManual = true;
-    if ((n.status === 'playing' || n.status === 'ongoing') && !n.started) n.started = today();
+    // daty uzupełniamy tylko przy zmianie statusu (albo dla nowej gry) – edycja oceny czy notatki nie tworzy wpisów w dzienniku
+    const stChanged = !old || old.status !== n.status;
+    if (stChanged && (n.status === 'playing' || n.status === 'ongoing') && !n.started) n.started = today();
     const wantQ = $('fNext').checked && n.status !== 'playing' && n.status !== 'ongoing' && !ENDED.includes(n.status);
     const gid = id || Store.newId();
-    if (ENDED.includes(n.status) && !n.finished) n.finished = today();
+    if (stChanged && ENDED.includes(n.status) && !n.finished) n.finished = today();
     if (!ENDED.includes(n.status) && n.status !== 'playing' && n.finished && old && old.status !== n.status) n.finished = '';
     const hadQ = !!(old && old.next);
     if (!wantQ) delete n.next;
