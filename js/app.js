@@ -9,6 +9,7 @@ const PF = { 'PC': '--pc', 'Xbox Series X': '--xbox', 'Nintendo Switch 2': '--sw
 const STORES = ['Steam', 'GOG', 'Epic', 'Amazon', 'Microsoft Store', 'Nintendo eShop', 'Ubisoft Connect', 'EA App', 'Battle.net', 'itch.io', 'PlayStation Store'];
 const FORMATS = ['Cyfrowa', 'Pudełkowa', 'Rodzina Steam', 'Subskrypcja', 'Chmura'];
 const MON = ['sty', 'lut', 'mar', 'kwi', 'maj', 'cze', 'lip', 'sie', 'wrz', 'paź', 'lis', 'gru'];
+const DEFAULT_SORT = 'pri'; // domyślne sortowanie półki: priorytet najpierw
 const PAGE = 120;
 
 const $ = id => document.getElementById(id);
@@ -230,7 +231,7 @@ function renderShelf() {
   }[so];
   list.sort((a, b) => filter === 'next' ? a[1].next - b[1].next : by(a[1], b[1]));
   curList = list.map(([id]) => id);
-  const nf = [pf, sf, gf, ff].filter(Boolean).length + nAdv + (so !== 'upd' ? 1 : 0);
+  const nf = [pf, sf, gf, ff].filter(Boolean).length + nAdv + (so !== DEFAULT_SORT ? 1 : 0);
   $('fBtn').textContent = nf ? `Filtry (${nf})` : 'Filtry';
   $('count').textContent = list.length === all.length ? `${all.length} ${plural(all.length).replace('grę', 'gra')} na półce` : `${list.length} z ${all.length}`;
   $('vGrid').setAttribute('aria-pressed', viewMode === 'grid'); $('vList').setAttribute('aria-pressed', viewMode === 'list');
@@ -1381,6 +1382,7 @@ $('adv').addEventListener('click', e => {
   else return;
   shown = PAGE; render();
 });
+$('sort').value = DEFAULT_SORT;
 $('vGrid').onclick = () => setView('grid'); $('vList').onclick = () => setView('list');
 
 Store.on(() => { render(); if (Store.local.dirty) scheduleSync(); });
