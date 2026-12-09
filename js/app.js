@@ -37,6 +37,7 @@ const norm = t => String(t || '').toLowerCase().normalize('NFKD').replace(/[̀-�
 const stLabel = (s, text) => `<span class="st" style="--sc:var(--s-${esc(s)})">${esc(text || ST[s] || s)}</span>`;
 const initials = t => String(t || '?').replace(/[^\p{L}\p{N} ]/gu, '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
 const thumb = g => `<span class="ph">${esc(initials(g.title))}</span>${cover(g)}`;
+const relOf = g => (g.rawg || {}).released || '';
 const genresOf = g => ((g.rawg || {}).genres || []);
 const platsOf = g => [g.platform, ...((g.platforms || []).filter(p => p && p !== g.platform))];
 const pfText = g => platsOf(g).map(p => PF_SHORT[p] || p).join(' + ');
@@ -226,6 +227,8 @@ function renderShelf() {
     start: (a, b) => (b.started || '').localeCompare(a.started || ''), fin: (a, b) => (b.finished || '').localeCompare(a.finished || ''),
     meta: (a, b) => ((b.scores || {}).meta || (b.scores || {}).oc || 0) - ((a.scores || {}).meta || (a.scores || {}).oc || 0),
     hltb: (a, b) => ((a.hltb || {}).main || 1e9) - ((b.hltb || {}).main || 1e9),
+    relNew: (a, b) => (relOf(a) ? 0 : 1) - (relOf(b) ? 0 : 1) || relOf(b).localeCompare(relOf(a)),
+    relOld: (a, b) => (relOf(a) ? 0 : 1) - (relOf(b) ? 0 : 1) || relOf(a).localeCompare(relOf(b)),
     mine: (a, b) => (Number(b.rating) || 0) - (Number(a.rating) || 0) || ((b.scores || {}).meta || 0) - ((a.scores || {}).meta || 0),
     last: (a, b) => (b.lastPlayed || '').localeCompare(a.lastPlayed || ''),
   }[so];
@@ -253,7 +256,7 @@ function renderShelf() {
       return `<div class="box${selected.has(id) ? ' sel' : ''}" tabindex="0" data-open="${esc(id)}" style="--c:${col(g.platform)}">
         <div class="cv">${thumb(g)}<span class="tick"></span></div>
         <h4>${g.next ? `<span class="qb" title="Play Next">▶${g.next}</span> ` : ''}${g.priority ? '<span class="star">★</span> ' : ''}${esc(g.title)}</h4>
-        <div class="sub">${stLabel(g.status)}<span>${esc(pfText(g))}</span>${g.hours ? `<span>${esc(g.hours)} h</span>` : ''}${(g.hltb || {}).main ? `<span>HLTB ${esc(g.hltb.main)} h</span>` : ''}${sc.meta ? `<span>MC ${esc(sc.meta)}</span>` : sc.oc ? `<span>OC ${esc(sc.oc)}</span>` : ''}${g.rating ? `<span>★ ${esc(g.rating)}</span>` : ''}</div></div>`;
+        <div class="sub">${stLabel(g.status)}<span>${esc(pfText(g))}</span>${g.hours ? `<span>${esc(g.hours)} h</span>` : ''}${(g.hltb || {}).main ? `<span>HLTB ${esc(g.hltb.main)} h</span>` : ''}${sc.meta ? `<span>MC ${esc(sc.meta)}</span>` : sc.oc ? `<span>OC ${esc(sc.oc)}</span>` : ''}${g.rating ? `<span>★ ${esc(g.rating)}</span>` : ''}${/^rel/.test($('sort').value) && relOf(g) ? `<span>${esc(relOf(g).slice(0, 4))}</span>` : ''}</div></div>`;
     }).join('');
   $('more').innerHTML = list.length > shown ? `<button id="moreBtn">Pokaż więcej (${list.length - shown})</button>` : '';
   updateSelBar();
