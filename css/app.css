@@ -331,3 +331,18 @@ button.col.on span{color:var(--ink);font-weight:700}
 .rot-band summary .mut{font-size:13px}
 .rot-band details[open] .mut{display:none}
 .rot-band .now{margin-top:8px}
+
+/* zaawansowane filtry */
+.adv[hidden]{display:none}
+.adv{margin-top:10px;padding:12px 14px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);display:flex;flex-direction:column;gap:10px;font-size:14px}
+.adv .ar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
+.adv .al{font-weight:600;font-size:13px;min-width:13em}
+.adv .rng{display:inline-flex;align-items:center;gap:6px;color:var(--mut)}
+.adv .rng input{width:92px;min-height:36px}
+.adv select{min-height:36px}
+.adv .qk{display:flex;flex-wrap:wrap;gap:4px}
+.adv .qk button{min-height:32px;border-radius:999px;font-size:13px;font-weight:500;padding:0 11px;background:transparent}
+.adv .qk button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.adv .ck{display:flex;align-items:center;gap:8px;font-size:13px}
+#advBtn[aria-expanded=true]{background:var(--soft)}
+@media(max-width:640px){.adv .al{min-width:0;flex-basis:100%}#advBtn{display:none}.tools.open #advBtn{display:inline-flex}}

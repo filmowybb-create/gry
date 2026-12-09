@@ -62,12 +62,27 @@
             <option value="upd">Ostatnio zmieniane</option><option value="title">Tytuł A–Z</option>
             <option value="pri">Priorytet najpierw</option><option value="hours">Najwięcej godzin</option>
             <option value="start">Data rozpoczęcia</option><option value="fin">Data zakończenia</option>
-            <option value="last">Ostatnio grane</option><option value="meta">Najlepiej oceniane</option><option value="hltb">Najkrótsze (HLTB)</option>
+            <option value="last">Ostatnio grane</option><option value="meta">Najlepiej oceniane</option><option value="hltb">Najkrótsze (HLTB)</option><option value="mine">Moja ocena</option>
           </select>
           <div class="seg" role="group" aria-label="Widok">
             <button id="vGrid" title="Siatka" aria-label="Siatka">▦</button><button id="vList" title="Lista" aria-label="Lista">☰</button>
           </div>
+          <button class="ghost" id="advBtn" aria-expanded="false">Więcej filtrów</button>
           <button class="ghost" id="selBtn">Zaznacz</button>
+        </div>
+        <div class="adv" id="adv" hidden>
+          <div class="ar"><span class="al">HowLongToBeat (główny wątek)</span>
+            <span class="rng"><input id="hMin" type="number" min="0" step="1" inputmode="numeric" placeholder="od"> – <input id="hMax" type="number" min="0" step="1" inputmode="numeric" placeholder="do"> h</span>
+            <span class="qk"><button type="button" data-hq="0-5">do 5 h</button><button type="button" data-hq="0-10">do 10 h</button><button type="button" data-hq="0-20">do 20 h</button><button type="button" data-hq="20-50">20–50 h</button><button type="button" data-hq="50-">50 h+</button></span></div>
+          <div class="ar"><span class="al">Ocena krytyków (Metascore / OpenCritic) od</span>
+            <span class="rng"><input id="mcMin" type="number" min="0" max="100" step="1" inputmode="numeric" placeholder="np. 80"></span>
+            <span class="qk"><button type="button" data-mq="75">75+</button><button type="button" data-mq="80">80+</button><button type="button" data-mq="85">85+</button><button type="button" data-mq="90">90+</button></span></div>
+          <div class="ar"><span class="al">Moja ocena od</span>
+            <span class="rng"><input id="myMin" type="number" min="1" max="10" step="1" inputmode="numeric" placeholder="1–10"></span>
+            <span class="al" style="margin-left:12px">Mój czas gry</span>
+            <select id="played" aria-label="Mój czas gry"><option value="">dowolny</option><option value="0">jeszcze nie grane</option><option value="1">już grane</option></select></div>
+          <div class="ar"><label class="ck"><input id="needData" type="checkbox"> Ukryj gry bez danych dla ustawionych filtrów</label>
+            <button type="button" class="linkb" id="advClear">Wyczyść te filtry</button></div>
         </div>
         <p class="count mut" id="count"></p>
         <div id="grid"></div>

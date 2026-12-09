@@ -197,6 +197,20 @@ function renderShelf() {
   $('tabs').innerHTML = [['all', 'Wszystkie'], ['next', 'Play Next'], ...Object.entries(ST)].map(([k, l]) => `<button aria-pressed="${filter === k}" data-f="${k}">${l}<span class="n">${counts[k]}</span></button>`).join('');
 
   const q = norm($('q').value), pf = $('pf').value, sf = $('sf').value, so = $('sort').value, gf = $('genre').value, ff = $('fmt').value;
+  const num = id => { const v = $(id).value.trim(); return v === '' ? null : Number(v); };
+  const hMin = num('hMin'), hMax = num('hMax'), mcMin = num('mcMin'), myMin = num('myMin'), played = $('played').value, need = $('needData').checked;
+  const critic = g => (g.scores || {}).meta || (g.scores || {}).oc || null;
+  // gry bez danych przechodzą przez filtr zakresu, chyba że zaznaczono „Ukryj gry bez danych”
+  const inRange = (v, lo, hi) => v == null ? !need : (lo == null || v >= lo) && (hi == null || v <= hi);
+  const advOk = g => (hMin == null && hMax == null || inRange((g.hltb || {}).main ?? null, hMin, hMax))
+    && (mcMin == null || inRange(critic(g), mcMin, null))
+    && (myMin == null || inRange(Number(g.rating) || null, myMin, null))
+    && (!played || (played === '0' ? !(g.hours > 0) : g.hours > 0));
+  const nAdv = [hMin != null || hMax != null, mcMin != null, myMin != null, !!played].filter(Boolean).length;
+  $('advBtn').textContent = nAdv ? `Więcej filtrów (${nAdv})` : 'Więcej filtrów';
+  const hKey = `${hMin ?? 0}-${hMax ?? ''}`;
+  document.querySelectorAll('[data-hq]').forEach(b => b.setAttribute('aria-pressed', String((hMin != null || hMax != null) && b.dataset.hq === hKey)));
+  document.querySelectorAll('[data-mq]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.mq === mcMin)));
   const fc = {}; all.forEach(([, g]) => { const f = g.format || 'bez formatu'; fc[f] = (fc[f] || 0) + 1; });
   $('fmt').innerHTML = '<option value="">Wszystkie formaty</option>' + [...FORMATS.filter(f => fc[f]), ...Object.keys(fc).filter(f => !FORMATS.includes(f)).sort()].map(f => `<option value="${esc(f)}" ${f === ff ? 'selected' : ''}>${esc(f)} (${fc[f]})</option>`).join('');
   const gc = {}; all.forEach(([, g]) => genresOf(g).forEach(x => gc[x] = (gc[x] || 0) + 1));
@@ -204,18 +218,19 @@ function renderShelf() {
 
   const stores = [...new Set(all.flatMap(([, g]) => storesOf(g)))].sort();
   $('sf').innerHTML = '<option value="">Wszystkie sklepy</option>' + stores.map(s => `<option ${s === sf ? 'selected' : ''}>${esc(s)}</option>`).join('');
-  const list = all.filter(([, g]) => (filter === 'all' || (filter === 'next' ? g.next : g.status === filter)) && (!pf || platsOf(g).includes(pf)) && (!sf || storesOf(g).includes(sf)) && (!gf || genresOf(g).includes(gf)) && (!ff || (g.format || 'bez formatu') === ff) && (!q || norm(g.title + ' ' + (g.notes || '') + ' ' + (g.familyOwner || '') + ' ' + ((g.rawg || {}).genres || []).join(' ')).includes(q)));
+  const list = all.filter(([, g]) => (filter === 'all' || (filter === 'next' ? g.next : g.status === filter)) && (!pf || platsOf(g).includes(pf)) && (!sf || storesOf(g).includes(sf)) && (!gf || genresOf(g).includes(gf)) && advOk(g) && (!ff || (g.format || 'bez formatu') === ff) && (!q || norm(g.title + ' ' + (g.notes || '') + ' ' + (g.familyOwner || '') + ' ' + ((g.rawg || {}).genres || []).join(' ')).includes(q)));
   const by = {
     upd: (a, b) => (b.updated || 0) - (a.updated || 0), title: (a, b) => a.title.localeCompare(b.title, 'pl'),
     pri: (a, b) => (!!b.priority - !!a.priority) || a.title.localeCompare(b.title, 'pl'), hours: (a, b) => (b.hours || 0) - (a.hours || 0),
     start: (a, b) => (b.started || '').localeCompare(a.started || ''), fin: (a, b) => (b.finished || '').localeCompare(a.finished || ''),
     meta: (a, b) => ((b.scores || {}).meta || (b.scores || {}).oc || 0) - ((a.scores || {}).meta || (a.scores || {}).oc || 0),
     hltb: (a, b) => ((a.hltb || {}).main || 1e9) - ((b.hltb || {}).main || 1e9),
+    mine: (a, b) => (Number(b.rating) || 0) - (Number(a.rating) || 0) || ((b.scores || {}).meta || 0) - ((a.scores || {}).meta || 0),
     last: (a, b) => (b.lastPlayed || '').localeCompare(a.lastPlayed || ''),
   }[so];
   list.sort((a, b) => filter === 'next' ? a[1].next - b[1].next : by(a[1], b[1]));
   curList = list.map(([id]) => id);
-  const nf = [pf, sf, gf, ff].filter(Boolean).length + (so !== 'upd' ? 1 : 0);
+  const nf = [pf, sf, gf, ff].filter(Boolean).length + nAdv + (so !== 'upd' ? 1 : 0);
   $('fBtn').textContent = nf ? `Filtry (${nf})` : 'Filtry';
   $('count').textContent = list.length === all.length ? `${all.length} ${plural(all.length).replace('grę', 'gra')} na półce` : `${list.length} z ${all.length}`;
   $('vGrid').setAttribute('aria-pressed', viewMode === 'grid'); $('vList').setAttribute('aria-pressed', viewMode === 'list');
@@ -237,7 +252,7 @@ function renderShelf() {
       return `<div class="box${selected.has(id) ? ' sel' : ''}" tabindex="0" data-open="${esc(id)}" style="--c:${col(g.platform)}">
         <div class="cv">${thumb(g)}<span class="tick"></span></div>
         <h4>${g.next ? `<span class="qb" title="Play Next">▶${g.next}</span> ` : ''}${g.priority ? '<span class="star">★</span> ' : ''}${esc(g.title)}</h4>
-        <div class="sub">${stLabel(g.status)}<span>${esc(pfText(g))}</span>${g.hours ? `<span>${esc(g.hours)} h</span>` : ''}${sc.meta ? `<span>MC ${esc(sc.meta)}</span>` : ''}</div></div>`;
+        <div class="sub">${stLabel(g.status)}<span>${esc(pfText(g))}</span>${g.hours ? `<span>${esc(g.hours)} h</span>` : ''}${(g.hltb || {}).main ? `<span>HLTB ${esc(g.hltb.main)} h</span>` : ''}${sc.meta ? `<span>MC ${esc(sc.meta)}</span>` : sc.oc ? `<span>OC ${esc(sc.oc)}</span>` : ''}${g.rating ? `<span>★ ${esc(g.rating)}</span>` : ''}</div></div>`;
     }).join('');
   $('more').innerHTML = list.length > shown ? `<button id="moreBtn">Pokaż więcej (${list.length - shown})</button>` : '';
   updateSelBar();
@@ -1350,13 +1365,22 @@ document.body.addEventListener('keydown', e => {
   const o = e.target.closest && e.target.closest('[data-open],[data-ev]');
   if (o && e.target === o && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); o.click(); }
 });
-['q', 'pf', 'sf', 'sort', 'genre', 'fmt'].forEach(i => $(i).addEventListener('input', () => { shown = PAGE; render(); }));
+['q', 'pf', 'sf', 'sort', 'genre', 'fmt', 'hMin', 'hMax', 'mcMin', 'myMin', 'played', 'needData'].forEach(i => $(i).addEventListener('input', () => { shown = PAGE; render(); }));
 $('jYear').addEventListener('input', render);
 $('sYear').addEventListener('input', () => { sMonth = null; render(); });
 $('fBtn').onclick = () => { const t = document.querySelector('.tools'), o = !t.classList.contains('open'); t.classList.toggle('open', o); $('fBtn').setAttribute('aria-expanded', o); };
 const setView = v => { viewMode = v; try { localStorage.setItem('gry-view', v); } catch (_) { } render(); };
 try { $('rotDet').open = localStorage.getItem('gry-rot') === '1'; } catch (_) { }
 $('rotDet').addEventListener('toggle', () => { try { localStorage.setItem('gry-rot', $('rotDet').open ? '1' : '0'); } catch (_) { } });
+$('advBtn').onclick = () => { const o = $('adv').hidden; $('adv').hidden = !o; $('advBtn').setAttribute('aria-expanded', o); };
+$('adv').addEventListener('click', e => {
+  const h = e.target.closest('[data-hq]'), m = e.target.closest('[data-mq]');
+  if (h) { const [a, z] = h.dataset.hq.split('-'); const on = h.getAttribute('aria-pressed') === 'true'; $('hMin').value = on || a === '0' ? '' : a; $('hMax').value = on ? '' : z; }
+  else if (m) { $('mcMin').value = m.getAttribute('aria-pressed') === 'true' ? '' : m.dataset.mq; }
+  else if (e.target.id === 'advClear') { ['hMin', 'hMax', 'mcMin', 'myMin', 'played'].forEach(i => $(i).value = ''); $('needData').checked = false; }
+  else return;
+  shown = PAGE; render();
+});
 $('vGrid').onclick = () => setView('grid'); $('vList').onclick = () => setView('list');
 
 Store.on(() => { render(); if (Store.local.dirty) scheduleSync(); });
