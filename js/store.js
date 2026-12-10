@@ -37,8 +37,13 @@ const Store = (() => {
 
   function put(id, g) { state.games[id] = { ...g, updated: Date.now() }; changed(); return id; }
   function putMany(entries) { const t = Date.now(); for (const [id, g] of entries) state.games[id] = { ...g, updated: t }; changed(); }
-  function removeMany(ids) { const t = Date.now(); for (const id of ids) if (state.games[id]) state.games[id] = { deleted: true, updated: t }; changed(); }
-  function remove(id) { if (!state.games[id]) return; state.games[id] = { deleted: true, updated: Date.now() }; changed(); }
+  // keep=true: gra usunięta przez użytkownika – zapamiętujemy, jak ją rozpoznać, żeby importy jej nie dodawały ponownie
+  const ignOf = g => g && !g.deleted ? { title: g.title, platform: g.platform, platforms: g.platforms, ggIds: [...new Set([g.ggId, ...(g.ggIds || [])].filter(Boolean).map(String))], steamAppId: g.steamAppId ? String(g.steamAppId) : undefined } : undefined;
+  const tomb = (g, t, keep) => keep && ignOf(g) ? { deleted: true, updated: t, ign: ignOf(g) } : { deleted: true, updated: t };
+  function removeMany(ids, keep) { const t = Date.now(); for (const id of ids) if (state.games[id]) state.games[id] = tomb(state.games[id], t, keep); changed(); }
+  function remove(id, keep) { if (!state.games[id]) return; state.games[id] = tomb(state.games[id], Date.now(), keep); changed(); }
+  const ignored = () => Object.entries(state.games).filter(([, g]) => g && g.deleted && g.ign && g.ign.title).map(([id, g]) => [id, g.ign]);
+  function unignore(ids) { const t = Date.now(); for (const id of ids) if (state.games[id] && state.games[id].deleted) state.games[id] = { deleted: true, updated: t }; changed(); }
   function setSettings(o) { state.settings = { ...state.settings, ...o }; saveLocal(); emit(); }
   function setSteam(o) { state.steam = { ...state.steam, ...o, updated: Date.now() }; changed(); }
 
@@ -83,7 +88,7 @@ const Store = (() => {
   load();
   return {
     get state() { return state; }, get settings() { return state.settings; }, get local() { return state.local; }, get steam() { return state.steam; },
-    newId, put, putMany, remove, removeMany, get, list, lists, putList, removeList, setSettings, setSteam, saveLocal, exportData, merge, differsFrom,
+    newId, put, putMany, remove, removeMany, ignored, unignore, get, list, lists, putList, removeList, setSettings, setSteam, saveLocal, exportData, merge, differsFrom,
     on: f => listeners.add(f),
   };
 })();

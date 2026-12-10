@@ -336,7 +336,7 @@ $('selDel').onclick = () => {
   const b = $('selDel');
   if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = `Usunąć ${selected.size}?`; return; }
   const ids = [...selected], prev = ids.map(id => [id, Store.get(id)]);
-  Store.removeMany(ids); selected.clear(); render();
+  Store.removeMany(ids, true); selected.clear(); render();
   toast(`Usunięto ${ids.length} ${plural(ids.length)}`, () => Store.putMany(prev));
 };
 $('selList').onchange = e => {
@@ -722,7 +722,7 @@ function gameForm(id) {
   const n1 = () => { const k = plats.size + lsel.size + pick.size; $('gtN1').textContent = k ? ' ' + k : ''; };
   n1(); F.querySelector('[data-gp="1"]').addEventListener('click', () => setTimeout(n1)); F.querySelector('[data-gp="1"]').addEventListener('keyup', () => setTimeout(n1));
   $('cancel').onclick = closeDlg;
-  $('delBtn').onclick = () => { const old = Store.get(id); Store.remove(id); lastDel = [id, old]; closeDlg(); toast('Usunięto „' + old.title + '”', true); };
+  $('delBtn').onclick = () => { const old = Store.get(id); Store.remove(id, true); lastDel = [id, old]; closeDlg(); toast('Usunięto „' + old.title + '”', true); };
   F.onsubmit = e => {
     e.preventDefault();
     const old = id ? Store.get(id) : null;
@@ -758,6 +758,15 @@ function gameForm(id) {
 }
 
 /* ---------- ustawienia ---------- */
+function ignoredDlg() {
+  const L = Store.ignored().sort((a, b) => a[1].title.localeCompare(b[1].title, 'pl'));
+  openDlg(`<h2>Usunięte gry: ${L.length}</h2>
+    <p class="mut" style="font-size:14px">Te gry nie są dodawane przy imporcie. „Pozwól zaimportować” sprawi, że następny import znów je zaproponuje.</p>
+    ${L.length ? `<ul class="short">${L.map(([id, g]) => `<li><span>${esc(g.title)} <span class="mut">· ${esc(g.platform || '')}</span></span><button type="button" class="ghost" data-un="${esc(id)}">Pozwól zaimportować</button></li>`).join('')}</ul>` : '<p>Brak.</p>'}
+    <div class="dbtn"><button id="igBack">Wróć do ustawień</button><button class="pri" id="igX">Gotowe</button></div>`);
+  $('dlg').querySelectorAll('[data-un]').forEach(b => b.onclick = () => { Store.unignore([b.dataset.un]); ignoredDlg(); });
+  $('igBack').onclick = settings; $('igX').onclick = closeDlg;
+}
 function settings() {
   const S = Store.settings, sm = Store.steam;
   const g = S.googleOn
@@ -781,12 +790,16 @@ function settings() {
     <h3>Duplikaty</h3>
     <p class="mut">Gry, które mają kilka rekordów (np. osobno na Switchu i na PC), możesz połączyć w jeden.</p>
     <div class="acts"><button id="dupBtn">Znajdź i połącz duplikaty</button></div>
+    <h3>Usunięte gry</h3>
+    <p class="mut">Gry usunięte z półki nie wracają przy imporcie z GG.deals, Steam i Exophase. ${Store.ignored().length ? `Pomijanych: <b>${Store.ignored().length}</b>.` : 'Na razie nic nie usunąłeś.'}</p>
+    ${Store.ignored().length ? '<div class="acts"><button id="ignBtn">Pokaż usunięte gry</button></div>' : ''}
     <h3>Kopia zapasowa</h3>
     <div class="acts"><button id="bExp">Pobierz kopię (JSON)</button><label class="mut" style="display:flex;align-items:center;gap:8px">Wczytaj z pliku <input type="file" id="bImp" accept=".json,application/json"></label></div>
     <p class="mut" style="font-size:14px">Wczytasz tu też kopię skopiowaną z wersji testowej w Claude.</p>
     <div class="dbtn"><span></span><span><button class="pri" id="sClose">Gotowe</button></span></div>`);
   const saveSteam = () => { let u = $('wUrl').value.trim().replace(/\/+$/, ''); if (u && !/^https?:\/\//i.test(u)) u = 'https://' + u; $('wUrl').value = u; const t = $('wTok').value.trim(); if (u !== sm.workerUrl || t !== sm.token) Store.setSteam({ workerUrl: u, token: t }); };
   $('sClose').onclick = () => { saveSteam(); closeDlg(); };
+  if ($('ignBtn')) $('ignBtn').onclick = () => { saveSteam(); ignoredDlg(); };
   $('wUrl').onchange = saveSteam; $('wTok').onchange = saveSteam;
   if ($('sCid')) $('sCid').onchange = e => { Store.setSettings({ clientId: e.target.value.trim() }); G.preload(); };
   if ($('sIn')) $('sIn').onclick = async () => {
@@ -843,6 +856,13 @@ function titleIndex(all) {
   for (const [id, g] of all) { const k = norm(ggClean(g.title)); if (!m.has(k)) m.set(k, []); m.get(k).push([id, g]); }
   return m;
 }
+// Gry usunięte przez użytkownika – importy ich nie dodają ponownie
+function ignoredSet() {
+  const all = Store.ignored();
+  const gg = new Set(all.flatMap(([, g]) => g.ggIds || [])), app = new Set(all.map(([, g]) => g.steamAppId).filter(Boolean)), idx = titleIndex(all);
+  return { n: all.length, has: ({ ggId, appid, title, plat }) => (ggId != null && gg.has(String(ggId))) || (appid != null && app.has(String(appid))) || !!(title && matchTitle(idx, title, plat)) };
+}
+const ignNote = k => k ? `<p class="mut" style="font-size:14px">Pominąłem <b>${k}</b> ${k === 1 ? 'grę usuniętą' : 'gier usuniętych'} przez Ciebie z półki (Ustawienia → Usunięte gry).</p>` : '';
 // Ta sama gra = ten sam tytuł i ta sama platforma (PC i Xbox traktujemy jak jedną rodzinę, Switch osobno).
 function matchTitle(idx, title, platform) {
   const c = idx.get(norm(ggClean(title))) || [];
@@ -1073,7 +1093,7 @@ async function steamImport() {
   const all = Store.list();
   const byApp = new Map(all.filter(([, g]) => g.steamAppId).map(([id, g]) => [String(g.steamAppId), id]));
   const idx = titleIndex(all.filter(([, g]) => !g.steamAppId));
-  const upd = [], fresh = [], mine = new Set();
+  const upd = [], fresh = [], mine = new Set(), IG = ignoredSet(); let stSkip = 0;
   for (const s of games) {
     if (!s || !s.name) continue;
     mine.add(String(s.appid));
@@ -1086,14 +1106,15 @@ async function steamImport() {
         if (fromFam) { n.format = 'Cyfrowa'; delete n.familyOwner; }
         upd.push([id, n]);
       }
-    } else fresh.push({ ...s, h });
+    } else if (IG.has({ appid: s.appid, title: s.name, plat: 'PC' })) stSkip++;
+    else fresh.push({ ...s, h });
   }
   fresh.sort((a, b) => b.minutes - a.minutes || a.name.localeCompare(b.name, 'pl'));
   // Gry rodziny, których nie masz i których nie ma jeszcze na półce
   const famMap = new Map();
   for (const m of fam || []) for (const s of m.games || []) {
     const k = String(s.appid);
-    if (!s.name || mine.has(k) || byApp.has(k) || matchTitle(idx, s.name, 'PC')) continue;
+    if (!s.name || mine.has(k) || byApp.has(k) || matchTitle(idx, s.name, 'PC') || IG.has({ appid: s.appid, title: s.name, plat: 'PC' })) continue;
     if (!famMap.has(k)) famMap.set(k, { appid: s.appid, name: s.name, owners: [] });
     famMap.get(k).owners.push(m.name);
   }
@@ -1103,7 +1124,7 @@ async function steamImport() {
   const famErr = fam.filter(m => m.error);
   const rows = (arr, kind, checked, extra) => arr.map((s, i) => `<label><input type="checkbox" data-k="${kind}" data-i="${i}" ${checked ? 'checked' : ''}><span class="t">${esc(s.name)}</span><span class="h">${esc(extra(s))}</span></label>`).join('');
   openDlg(`<h2>Import ze Steam</h2>
-    <p>Na Steam masz <b>${games.length}</b> gier. ${upd.length ? `Na półce zaktualizuję <b>${upd.length}</b> (godziny i okładki). ` : ''}${fresh.length ? `Twoje nowe gry: <b>${fresh.length}</b>.` : 'Nie masz nowych gier.'}</p>
+    <p>Na Steam masz <b>${games.length}</b> gier. ${upd.length ? `Na półce zaktualizuję <b>${upd.length}</b> (godziny i okładki). ` : ''}${fresh.length ? `Twoje nowe gry: <b>${fresh.length}</b>.` : 'Nie masz nowych gier.'}</p>${ignNote(stSkip)}
     ${fresh.length ? `<div class="acts"><button data-s="own:all">Zaznacz wszystkie</button><button data-s="own:none">Odznacz</button><button data-s="own:played">Tylko grane</button></div>
     <div class="imp">${rows(fresh, 'own', true, s => s.minutes ? s.h + ' h' : 'nie grane')}</div>` : ''}
     ${famNote ? `<h3>Z rodziny Steam</h3><p class="mut">${esc(famNote)}</p>` : ''}
@@ -1188,12 +1209,14 @@ function ggPreview(rows) {
   const all = Store.list();
   const byGg = new Map(all.flatMap(([id, g]) => [g.ggId, ...(g.ggIds || [])].filter(Boolean).map(x => [String(x), id])));
   const idx = titleIndex(all);
-  const plan = rows.map(r => ({ r: { ...r, title: ggClean(r.title) }, stores: [...new Set((r.stores || []).map(ggStore))], id: byGg.get(String(r.ggId)) || matchTitle(idx, r.title, ggPlatform(r)) || null }));
+  const IG = ignoredSet();
+  const plan0 = rows.map(r => ({ r: { ...r, title: ggClean(r.title) }, stores: [...new Set((r.stores || []).map(ggStore))], id: byGg.get(String(r.ggId)) || matchTitle(idx, r.title, ggPlatform(r)) || null }));
+  const plan = plan0.filter(x => x.id || !IG.has({ ggId: x.r.ggId, title: x.r.title, plat: ggPlatform(x.r) })), ggSkip = plan0.length - plan.length;
   const storeCount = {};
   plan.forEach(x => (x.stores.length ? x.stores : ['Inne']).forEach(s => storeCount[s] = (storeCount[s] || 0) + 1));
   const tagged = plan.filter(x => ggStatus(x.r.tags || [])).length;
   openDlg(`<h2>Import z GG.deals</h2>
-    <p>W kolekcji jest <b>${plan.length}</b> gier (bez DLC). Na półce jest już <b>${plan.filter(x => x.id).length}</b> z nich (dopiszę sklepy, czas gry i oceny). ${tagged ? `<b>${tagged}</b> ma Twój tag statusu.` : ''}</p>
+    <p>W kolekcji jest <b>${plan.length}</b> gier (bez DLC). Na półce jest już <b>${plan.filter(x => x.id).length}</b> z nich (dopiszę sklepy, czas gry i oceny). ${tagged ? `<b>${tagged}</b> ma Twój tag statusu.` : ''}</p>${ignNote(ggSkip)}
     <h3>Ze sklepów</h3>
     <div class="imp" id="ggS">${Object.entries(storeCount).sort((a, b) => b[1] - a[1]).map(([s, n]) => `<label><input type="checkbox" data-s="${esc(s)}" checked><span class="t">${esc(s)}</span><span class="h">${n}</span></label>`).join('')}</div>
     <div class="f" style="margin-top:12px"><label class="ck w"><input type="checkbox" id="ggOnlyTag"> Dodaj tylko gry z tagiem statusu (reszta pominięta)</label>
@@ -1271,11 +1294,12 @@ function exoPreview(rows) {
   }
   const plan = [...groups.values()].map(g => ({ ...g, id: matchTitle(idx, g.title, g.plat),
     minutes: g.rows.reduce((a, r) => a + (r.minutes || 0), 0), last: Math.max(0, ...g.rows.map(r => r.last || 0)), main: g.rows.slice().sort((a, b) => (b.minutes || 0) - (a.minutes || 0))[0] }));
-  const matched = plan.filter(x => x.id), fresh = plan.filter(x => !x.id);
+  const IG = ignoredSet();
+  const matched = plan.filter(x => x.id), fresh0 = plan.filter(x => !x.id), fresh = fresh0.filter(x => !IG.has({ title: x.title, plat: x.plat })), exSkip = fresh0.length - fresh.length;
   const envCount = {};
   fresh.forEach(x => { const e = x.main.env || 'inne'; envCount[e] = (envCount[e] || 0) + 1; });
   openDlg(`<h2>Import z Exophase</h2>
-    <p>Exophase zna <b>${plan.length}</b> Twoich gier. Na półce jest już <b>${matched.length}</b> z nich (dopiszę czas gry, datę ostatniej gry i osiągnięcia).</p>
+    <p>Exophase zna <b>${plan.length}</b> Twoich gier. Na półce jest już <b>${matched.length}</b> z nich (dopiszę czas gry, datę ostatniej gry i osiągnięcia).</p>${ignNote(exSkip)}
     ${fresh.length ? `<h3>Gry, których nie ma na półce: ${fresh.length}</h3>
     <p class="mut" style="font-size:14px">To gry, w które grałeś, ale nie ma ich w Twojej kolekcji (np. z Game Pass, demo albo ze Switcha). Zaznacz platformy, z których chcesz je dodać.</p>
     <div class="imp" id="exS">${Object.entries(envCount).sort((a, b) => b[1] - a[1]).map(([e, n]) => `<label><input type="checkbox" data-e="${esc(e)}" ${e === 'nintendo' ? 'checked' : ''}><span class="t">${esc(ENV_LABEL[e] || e)}</span><span class="h">${n}</span></label>`).join('')}</div>
