@@ -571,7 +571,7 @@ function renderStats() {
 }
 
 /* ---------- okna ---------- */
-const openDlg = html => { const o = $('dlg'), n = o.cloneNode(false); o.replaceWith(n); n.innerHTML = html; $('ov').classList.add('on'); const f = $('dlg').querySelector('input,select,button'); f && f.focus(); };
+const openDlg = (html, cls = '') => { const o = $('dlg'), n = o.cloneNode(false); n.className = 'dlg' + (cls ? ' ' + cls : ''); o.replaceWith(n); n.innerHTML = html; $('ov').classList.add('on'); const f = $('dlg').querySelector('input,select,button'); f && f.focus(); };
 const closeDlg = () => $('ov').classList.remove('on');
 $('ov').addEventListener('click', e => { if (e.target === $('ov')) closeDlg(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDlg(); });
@@ -661,10 +661,12 @@ function setupRawgSuggest(F, g, isNew, extra) {
 function gameForm(id) {
   const g = id ? Store.get(id) : { platform: 'PC', status: 'backlog', format: 'Cyfrowa' };
   const opt = (arr, v) => arr.map(([k, l]) => `<option value="${esc(k)}" ${k === v ? 'selected' : ''}>${esc(l)}</option>`).join('');
-  openDlg(`<form id="gf"><h2>${id ? 'Edytuj grę' : 'Dodaj grę'}</h2><div class="f">
+  openDlg(`<form id="gf" class="gform"><div class="gf-head"><h2>${id ? 'Edytuj grę' : 'Dodaj grę'}</h2><div class="f">
     <div class="w ttl"><label>Tytuł<input name="title" required maxlength="140" autocomplete="off" value="${esc(g.title)}"></label>
       <div class="ttl-row"><span id="rwHint" class="mut"></span>${id ? '<button type="button" class="ghost" id="rwMatch">Dopasuj w RAWG</button>' : ''}</div>
-      <div class="sug" id="sug" hidden></div></div>
+      <div class="sug" id="sug" hidden></div></div></div>
+    <div class="gtabs" role="tablist"><button type="button" role="tab" data-gt="0" aria-selected="true">Podstawowe</button><button type="button" role="tab" data-gt="1" aria-selected="false">Kolekcja<span class="n" id="gtN1"></span></button><button type="button" role="tab" data-gt="2" aria-selected="false">Notatki i dane</button></div></div>
+    <div class="gf-body"><div class="f gp" data-gp="0">
     <label>Platforma<select name="platform">${opt(Object.keys(PF).map(k => [k, k]), g.platform)}</select></label>
     <label>Status<select name="status">${opt(Object.entries(ST).map(([k, l]) => [k, l + ' – ' + ST_HINT[k]]), g.status)}</select></label>
     <label>Format<select name="format">${opt(FORMATS.map(k => [k, k]), g.format)}</select></label>
@@ -674,17 +676,24 @@ function gameForm(id) {
     <label>Godziny gry<input name="hours" type="number" min="0" step="0.1" inputmode="decimal" value="${esc(g.hours)}"></label>
     <label class="ck"><input name="priority" type="checkbox" ${g.priority ? 'checked' : ''}> Priorytet w backlogu</label>
     <label class="ck"><input id="fNext" type="checkbox" ${g.next ? 'checked' : ''}> W kolejce Play Next${g.next ? ' (#' + g.next + ')' : ''}</label>
+    </div><div class="f gp" data-gp="1" hidden>
     <div class="w"><span class="lab">Także na platformach</span><div class="stores" id="fPlats"></div></div>
     ${id ? (() => { const sib = siblings(id, g); return sib.length ? `<div class="w info"><b>Ta sama gra w innych rekordach</b><ul class="short">${sib.map(([sid, o]) => `<li><span>${sibLine(o)}</span><button type="button" class="ghost" data-merge="${esc(sid)}">Połącz z tym rekordem</button></li>`).join('')}</ul></div>` : ''; })() : ''}
     <div class="w"><span class="lab">Listy</span><div class="stores" id="fLists"></div>
       <div class="addst"><input id="fListNew" type="text" placeholder="Nowa lista, np. Kooperacja" maxlength="60" autocomplete="off"><button type="button" id="fListAdd">Dodaj</button></div></div>
     <div class="w"><span class="lab">Sklepy</span><div class="stores" id="fStores"></div>
       <div class="addst"><input id="fStoreNew" type="text" placeholder="Inny sklep, np. Humble" maxlength="40" autocomplete="off"><button type="button" id="fStoreAdd">Dodaj</button></div></div>
-    <label class="w">Notatki<textarea name="notes" rows="3" maxlength="2000">${esc(g.notes)}</textarea></label>
-    ${details(g)}
-  </div><div class="dbtn"><button type="button" id="delBtn" style="visibility:${id ? 'visible' : 'hidden'}">Usuń</button>
-  <span><button type="button" id="cancel">Anuluj</button><button class="pri" type="submit">Zapisz</button></span></div></form>`);
+    </div><div class="f gp" data-gp="2" hidden>
+    <label class="w">Notatki<textarea name="notes" rows="6" maxlength="2000">${esc(g.notes)}</textarea></label>
+    ${details(g) || '<p class="w mut" style="font-size:13px">Brak danych z importów – użyj „Dopasuj w RAWG” albo odśwież grę z GG.deals.</p>'}
+  </div></div><div class="dbtn gf-foot"><button type="button" id="delBtn" style="visibility:${id ? 'visible' : 'hidden'}">Usuń</button>
+  <span><span class="kbd mut">Ctrl+Enter</span><button type="button" id="cancel">Anuluj</button><button class="pri" type="submit">Zapisz</button></span></div></form>`, 'gfd');
   const F = $('gf');
+  // zakładki formularza: wszystkie pola zostają w formularzu, ukrywamy tylko panele
+  const gTab = i => { F.querySelectorAll('[data-gt]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.gt == i))); F.querySelectorAll('[data-gp]').forEach(p => p.hidden = p.dataset.gp != i); F.querySelector('.gf-body').scrollTop = 0; };
+  F.querySelector('.gtabs').onclick = e => { const b = e.target.closest('[data-gt]'); if (b) gTab(b.dataset.gt); };
+  F.addEventListener('invalid', e => { const p = e.target.closest('[data-gp]'); if (p && p.hidden) gTab(p.dataset.gp); }, true);
+  F.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); F.requestSubmit(); } });
   const extra = {};
   setupRawgSuggest(F, g, !id, extra);
   const plats = new Set(platsOf(g).slice(1));
@@ -710,6 +719,8 @@ function gameForm(id) {
   const addStore = () => { const v = $('fStoreNew').value.trim(); if (!v) return; if (!known.includes(v)) known.push(v); pick.add(v); $('fStoreNew').value = ''; drawStores(); };
   $('fStoreAdd').onclick = addStore;
   $('fStoreNew').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addStore(); } };
+  const n1 = () => { const k = plats.size + lsel.size + pick.size; $('gtN1').textContent = k ? ' ' + k : ''; };
+  n1(); F.querySelector('[data-gp="1"]').addEventListener('click', () => setTimeout(n1)); F.querySelector('[data-gp="1"]').addEventListener('keyup', () => setTimeout(n1));
   $('cancel').onclick = closeDlg;
   $('delBtn').onclick = () => { const old = Store.get(id); Store.remove(id); lastDel = [id, old]; closeDlg(); toast('Usunięto „' + old.title + '”', true); };
   F.onsubmit = e => {

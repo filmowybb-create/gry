@@ -19,6 +19,7 @@ Twoja prywatna aplikacja do kolekcji gier i backlogu. Działa na Windows i Andro
 
 - **Statusy:** Backlog, Playing, Ongoing, Completed, Maxed, Shelved, Retired, Abandoned (w formularzu każdy ma krótki opis). Completed i Maxed liczą się jako ukończone w statystykach.
 - **Filtr statusów na półce:** statusy można łączyć i wykluczać. Pierwsze kliknięcie pokazuje status (kilka wybranych łączy się, np. Playing + Play Next), drugie go ukrywa (przekreślony, np. „wszystkie bez Ongoing”), trzecie wyłącza. „Wszystkie” czyści filtr.
+- **Edycja gry:** okno ma trzy zakładki – Podstawowe (status, daty, ocena, godziny, priorytet, Play Next), Kolekcja (platformy, listy, sklepy; liczba przy nazwie to zaznaczone pozycje) i Notatki i dane (notatki, oceny, HLTB, czas wg źródeł). Przyciski Zapisz/Anuluj są zawsze widoczne na dole; Ctrl+Enter zapisuje z każdej zakładki.
 - **Daty:** „Zacznij” wpisuje dzisiejszą datę rozpoczęcia, „Completed” – datę zakończenia. Obie możesz poprawić ręcznie.
 - **Teraz gram:** gry w trakcie na górze, z liczbą dni od startu.
 - **Platformy:** PC, Xbox Series X, Nintendo Switch 2, GeForce Now, Inna – każda z własnym kolorem.
