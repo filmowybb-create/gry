@@ -18,6 +18,7 @@ Twoja prywatna aplikacja do kolekcji gier i backlogu. Działa na Windows i Andro
 - **Statystyki:** klikalna legenda statusów (ukrywanie statusów z wykresu i procentów), karta „Moje oceny” (średnia, rozkład 1–10, porównanie z Metascore, najwyżej ocenione), gry na półce, rozpoczęte i ukończone w roku, ukończenia miesiąc po miesiącu, statusy, platformy, sklepy, najdłużej grane i backlog przeliczony na godziny HowLongToBeat z listą najkrótszych gier.
 
 - **Statusy:** Backlog, Playing, Ongoing, Completed, Maxed, Shelved, Retired, Abandoned (w formularzu każdy ma krótki opis). Completed i Maxed liczą się jako ukończone w statystykach.
+- **Filtr statusów na półce:** statusy można łączyć i wykluczać. Pierwsze kliknięcie pokazuje status (kilka wybranych łączy się, np. Playing + Play Next), drugie go ukrywa (przekreślony, np. „wszystkie bez Ongoing”), trzecie wyłącza. „Wszystkie” czyści filtr.
 - **Daty:** „Zacznij” wpisuje dzisiejszą datę rozpoczęcia, „Completed” – datę zakończenia. Obie możesz poprawić ręcznie.
 - **Teraz gram:** gry w trakcie na górze, z liczbą dni od startu.
 - **Platformy:** PC, Xbox Series X, Nintendo Switch 2, GeForce Now, Inna – każda z własnym kolorem.

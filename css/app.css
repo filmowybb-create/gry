@@ -72,6 +72,8 @@ button,.brand{white-space:nowrap}
 .tabs button{flex:none;border-radius:999px;min-height:34px;padding:0 12px;font-size:14px;font-weight:600;background:transparent;border-color:transparent;color:var(--mut)}
 .tabs button:hover{background:var(--soft)}
 .tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.tabs button.ex{background:transparent;border-color:var(--acc);color:var(--acc);text-decoration:line-through}
+.thint{font-size:13px;color:var(--mut);margin:-4px 0 8px}.thint b{color:var(--ink)}.thint[hidden]{display:none}
 .tabs .n{font-weight:500;opacity:.7;margin-left:3px}
 .tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .tools input{flex:1 1 220px}

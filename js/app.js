@@ -43,7 +43,7 @@ const platsOf = g => [g.platform, ...((g.platforms || []).filter(p => p && p !==
 const pfText = g => platsOf(g).map(p => PF_SHORT[p] || p).join(' + ');
 const PF_SHORT = { 'PC': 'PC', 'Xbox Series X': 'Xbox', 'Nintendo Switch 2': 'Switch 2', 'GeForce Now': 'GFN', 'Inna': 'Inna' };
 
-let filter = 'all', shown = PAGE, lastDel = null, tTimer, undoFn = null;
+let fInc = new Set(), fExc = new Set(), shown = PAGE, lastDel = null, tTimer, undoFn = null;
 let curView = 'polka', selecting = false, curList = [];
 const jOn = new Set(['start', 'end', 'change']); let jSt = '', sMonth = null;
 const selected = new Set();
@@ -196,7 +196,17 @@ function renderShelf() {
         <button data-a="unq" data-id="${esc(id)}" title="Usuń z kolejki" aria-label="Usuń z kolejki">✕</button></div></div></div>`).join('');
 
   const counts = { all: all.length, next: qn.length }; for (const k in ST) counts[k] = all.filter(([, g]) => g.status === k).length;
-  $('tabs').innerHTML = [['all', 'Wszystkie'], ['next', 'Play Next'], ...Object.entries(ST)].map(([k, l]) => `<button aria-pressed="${filter === k}" data-f="${k}">${l}<span class="n">${counts[k]}</span></button>`).join('');
+  // statusy: klik = pokaż (łączone „lub”), drugi klik = ukryj, trzeci = wyłącz
+  const fName = { all: 'Wszystkie', next: 'Play Next', ...ST };
+  const noF = !fInc.size && !fExc.size;
+  $('tabs').innerHTML = [['all', 'Wszystkie'], ['next', 'Play Next'], ...Object.entries(ST)].map(([k, l]) => {
+    const st = k === 'all' ? (noF ? 'on' : '') : fInc.has(k) ? 'on' : fExc.has(k) ? 'ex' : '';
+    return `<button aria-pressed="${st === 'on'}" class="${st === 'ex' ? 'ex' : ''}" data-f="${k}" title="${k === 'all' ? 'Wyczyść filtr statusu' : 'Klik: pokaż · drugi klik: ukryj · trzeci: wyłącz'}">${st === 'ex' ? '− ' : ''}${l}<span class="n">${counts[k]}</span></button>`;
+  }).join('');
+  $('tHint').hidden = noF;
+  $('tHint').innerHTML = noF ? '' : [fInc.size ? `Pokazuję: <b>${[...fInc].map(k => esc(fName[k])).join(' + ')}</b>` : 'Pokazuję: <b>wszystkie</b>', fExc.size ? `bez: <b>${[...fExc].map(k => esc(fName[k])).join(', ')}</b>` : ''].filter(Boolean).join(' · ') + ' <span class="mut">— kliknij status ponownie, by go ukryć lub wyłączyć</span>';
+  const hasF = (g, k) => k === 'next' ? !!g.next : g.status === k;
+  const stOk = g => (!fInc.size || [...fInc].some(k => hasF(g, k))) && ![...fExc].some(k => hasF(g, k));
 
   const q = norm($('q').value), pf = $('pf').value, sf = $('sf').value, so = $('sort').value, gf = $('genre').value, ff = $('fmt').value;
   const num = id => { const v = $(id).value.trim(); return v === '' ? null : Number(v); };
@@ -220,7 +230,7 @@ function renderShelf() {
 
   const stores = [...new Set(all.flatMap(([, g]) => storesOf(g)))].sort();
   $('sf').innerHTML = '<option value="">Wszystkie sklepy</option>' + stores.map(s => `<option ${s === sf ? 'selected' : ''}>${esc(s)}</option>`).join('');
-  const list = all.filter(([, g]) => (filter === 'all' || (filter === 'next' ? g.next : g.status === filter)) && (!pf || platsOf(g).includes(pf)) && (!sf || storesOf(g).includes(sf)) && (!gf || genresOf(g).includes(gf)) && advOk(g) && (!ff || (g.format || 'bez formatu') === ff) && (!q || norm(g.title + ' ' + (g.notes || '') + ' ' + (g.familyOwner || '') + ' ' + ((g.rawg || {}).genres || []).join(' ')).includes(q)));
+  const list = all.filter(([, g]) => stOk(g) && (!pf || platsOf(g).includes(pf)) && (!sf || storesOf(g).includes(sf)) && (!gf || genresOf(g).includes(gf)) && advOk(g) && (!ff || (g.format || 'bez formatu') === ff) && (!q || norm(g.title + ' ' + (g.notes || '') + ' ' + (g.familyOwner || '') + ' ' + ((g.rawg || {}).genres || []).join(' ')).includes(q)));
   const by = {
     upd: (a, b) => (b.updated || 0) - (a.updated || 0), title: (a, b) => a.title.localeCompare(b.title, 'pl'),
     pri: (a, b) => (!!b.priority - !!a.priority) || a.title.localeCompare(b.title, 'pl'), hours: (a, b) => (b.hours || 0) - (a.hours || 0),
@@ -232,7 +242,7 @@ function renderShelf() {
     mine: (a, b) => (Number(b.rating) || 0) - (Number(a.rating) || 0) || ((b.scores || {}).meta || 0) - ((a.scores || {}).meta || 0),
     last: (a, b) => (b.lastPlayed || '').localeCompare(a.lastPlayed || ''),
   }[so];
-  list.sort((a, b) => filter === 'next' ? a[1].next - b[1].next : by(a[1], b[1]));
+  list.sort((a, b) => fInc.size === 1 && fInc.has('next') && !fExc.size ? a[1].next - b[1].next : by(a[1], b[1]));
   curList = list.map(([id]) => id);
   const nf = [pf, sf, gf, ff].filter(Boolean).length + nAdv + (so !== DEFAULT_SORT ? 1 : 0);
   $('fBtn').textContent = nf ? `Filtry (${nf})` : 'Filtry';
@@ -1354,7 +1364,14 @@ document.body.addEventListener('click', e => {
     else gameForm(id);
     return;
   }
-  const f = e.target.closest('[data-f]'); if (f) { filter = f.dataset.f; shown = PAGE; render(); return; }
+  const f = e.target.closest('[data-f]'); if (f) {
+    const k = f.dataset.f;
+    if (k === 'all') { fInc.clear(); fExc.clear(); }
+    else if (fInc.has(k)) { fInc.delete(k); fExc.add(k); }
+    else if (fExc.has(k)) fExc.delete(k);
+    else fInc.add(k);
+    shown = PAGE; render(); return;
+  }
   const j = e.target.closest('[data-j]'); if (j) { const a = j.dataset.j; jOn.has(a) ? jOn.delete(a) : jOn.add(a); if (!jOn.size) jOn.add(a); render(); return; }
   const lc = e.target.closest('[data-list]'); if (lc) { curListId = lc.dataset.list; render(); window.scrollTo(0, 0); return; }
   const ul = e.target.closest('[data-unlist]'); if (ul) { e.stopPropagation(); const id = ul.dataset.unlist, g = Store.get(id), lid = curListId; Store.put(id, { ...g, lists: (g.lists || []).filter(x => x !== lid) }); toast(`Usunięto „${g.title}” z listy`, () => Store.put(id, g)); return; }
