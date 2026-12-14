@@ -141,7 +141,7 @@ function checkIncoming() {
 }
 
 /* ---------- nawigacja ---------- */
-const VIEWS = ['polka', 'listy', 'dziennik', 'statystyki'];
+const VIEWS = ['polka', 'listy', 'dziennik', 'plan', 'statystyki'];
 let curListId = null;
 const stHidden = new Set();
 try { JSON.parse(localStorage.getItem('gry-sthidden') || '[]').forEach(x => stHidden.add(x)); } catch (_) { }
@@ -159,6 +159,7 @@ function render() {
   if (curView === 'dziennik') renderJournal();
   else if (curView === 'statystyki') renderStats();
   else if (curView === 'listy') renderLists();
+  else if (curView === 'plan') renderPlan();
   else renderShelf();
 }
 
@@ -333,6 +334,136 @@ $('selSt').onchange = e => {
   selected.clear(); render();
   toast(`Zmieniono status ${ids.length} ${plural(ids.length)} na ${ST[s]}`, () => Store.putMany(prev));
 };
+/* ---------- Plan grania ---------- */
+const PLAN_W = [['pri', '★ Priorytet w backlogu'], ['score', 'Oceny krytyków i graczy'], ['short', 'Krótkie gry najpierw'], ['age', 'Najdłużej czekające'], ['div', 'Różnorodność gatunków'], ['mix', 'Przeplatanie długich i krótkich']];
+const PLAN_PRESETS = {
+  'Zrównoważony': { pri: 3, score: 2, short: 2, age: 1, div: 2, mix: 1 },
+  'Najpierw najlepsze': { pri: 2, score: 3, short: 0, age: 0, div: 1, mix: 0 },
+  'Szybko zmniejszyć backlog': { pri: 1, score: 1, short: 3, age: 0, div: 1, mix: 0 },
+  'Najstarsze najpierw': { pri: 1, score: 1, short: 0, age: 3, div: 1, mix: 0 },
+};
+const PLAN_DEF = { hpw: 8, par: 1, shelved: false, maxH: 0, nextFirst: true, unknownH: 10, w: PLAN_PRESETS['Zrównoważony'], skip: [] };
+const planCfg = () => { const p = Store.plan || {}; return { ...PLAN_DEF, ...p, w: { ...PLAN_DEF.w, ...(p.w || {}) }, skip: Array.isArray(p.skip) ? p.skip : [] }; };
+const setPlan = o => { const c = { ...planCfg(), ...o }; delete c.updated; Store.setPlan(c); };
+const clamp01 = v => Math.max(0, Math.min(1, v));
+const qualOf = g => { const s = g.scores || {}, r = g.rawg || {}; return Number(s.meta) || Number(s.oc) || Number(r.metacritic) || (r.rating ? Math.round(r.rating * 20) : null) || null; };
+const hltbOf = g => { const h = g.hltb || {}; return Number(h.main) || Number(h.extra) || null; };
+// ile godzin zostało do końca: HLTB (główny wątek) minus to, co już zagrane; bez HLTB – założona długość
+function estLeft(g, unknownH) {
+  const base = hltbOf(g), played = Number(g.hours) || 0;
+  if (!base) return { h: Math.max(unknownH - played, unknownH * 0.3), guess: true };
+  return { h: Math.max(base - played, base * 0.2, 0.5), guess: false };
+}
+function buildPlan(cfg) {
+  const all = Store.list(), skip = new Set(cfg.skip), now = Date.now(), W = cfg.w;
+  const playing = all.filter(([, g]) => g.status === 'playing');
+  const pool = all.filter(([id, g]) => (g.status === 'backlog' || (cfg.shelved && g.status === 'shelved')) && !skip.has(id));
+  const tooLong = cfg.maxH ? pool.filter(([, g]) => hltbOf(g) > cfg.maxH).length : 0;
+  const items = pool.filter(([, g]) => !(cfg.maxH && hltbOf(g) > cfg.maxH)).map(([id, g]) => {
+    const q = qualOf(g), h = hltbOf(g), addT = Date.parse(g.added || '') || g.updated || now;
+    return { id, g, q, h, pri: g.priority ? 1 : 0, fq: q == null ? 0.35 : clamp01((q - 60) / 35), fs: h == null ? 0.4 : clamp01(1 - Math.log(Math.max(h, 1)) / Math.log(80)),
+      fa: clamp01((now - addT) / (3 * 365 * 864e5)), ageY: (now - addT) / (365 * 864e5), genres: genresOf(g), long: (h || cfg.unknownH) >= 25 };
+  });
+  const base = f => W.pri * f.pri + W.score * f.fq + W.short * f.fs + W.age * f.fa;
+  const order = [];
+  if (cfg.nextFirst) items.filter(f => f.g.next).sort((a, b) => a.g.next - b.g.next).forEach(f => { f.queued = true; order.push(f); });
+  let rest = items.filter(f => !f.queued);
+  // zachłannie: za każdym razem gra z najlepszym wynikiem, z karą za te same gatunki co ostatnio i premią za przeplatanie długich i krótkich
+  while (rest.length) {
+    const last = order.slice(-2), rg = last.flatMap(o => o.genres), lastLong = order.length ? order[order.length - 1].long : null;
+    let best = null, bs = -Infinity;
+    for (const f of rest) {
+      let sc = base(f);
+      if (W.div && f.genres.length && rg.length) sc -= W.div * 0.6 * f.genres.filter(x => rg.includes(x)).length / f.genres.length;
+      if (W.mix && lastLong !== null) sc += W.mix * 0.5 * (lastLong ? (f.long ? -1 : 1) : (f.long ? 0.3 : 0));
+      if (sc > bs || (sc === bs && f.g.title.localeCompare(best.g.title, 'pl') < 0)) { bs = sc; best = f; }
+    }
+    order.push(best); rest = rest.filter(f => f !== best);
+  }
+  // harmonogram: równoległe „sloty”, każdy dostaje część tygodniowych godzin
+  const rate = Math.max(cfg.hpw, 0.5) / 7 / cfg.par, slots = Array(cfg.par).fill(0);
+  const iso = d => { const t = new Date(now + d * 864e5); return t.getFullYear() + '-' + pad(t.getMonth() + 1) + '-' + pad(t.getDate()); };
+  const place = (f, e) => { let i = 0; slots.forEach((v, k) => { if (v < slots[i]) i = k; }); const a = slots[i], b = a + e.h / rate; slots[i] = b; return { start: iso(a), end: iso(b), endD: b }; };
+  const out = [];
+  for (const [id, g] of playing) { const e = estLeft(g, cfg.unknownH); out.push({ id, g, now: true, est: e, ...place(null, e) }); }
+  for (const f of order) { const e = estLeft(f.g, cfg.unknownH); out.push({ ...f, est: e, ...place(f, e) }); }
+  return { out, skipped: cfg.skip.filter(id => Store.get(id)), tooLong };
+}
+function whyOf(f) {
+  const w = [];
+  if (f.now) w.push('gram teraz'); else if (f.queued) w.push('Play Next #' + f.g.next);
+  if (f.pri) w.push('★ priorytet');
+  if (f.q >= 85) w.push((f.g.scores || {}).meta ? 'MC ' + f.q : 'ocena ' + f.q);
+  if (f.h && f.h <= 8) w.push('krótka');
+  if (f.ageY >= 2) w.push('czeka ' + Math.floor(f.ageY) + '+ lata');
+  return w.map(x => `<span class="why">${esc(x)}</span>`).join('');
+}
+let planShown = 40;
+function renderPlan() {
+  const cfg = planCfg(), F = $('planCfg');
+  if (!F.dataset.ready) {
+    F.dataset.ready = '1';
+    F.innerHTML = `<details id="pDet"><summary>Ustawienia planu</summary><div class="pdi"><h3>Twój czas</h3>
+      <div class="two"><label>Godzin w tygodniu<input type="number" id="pHpw" min="1" max="80" step="1"></label>
+      <label>Gry naraz<select id="pPar"><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label></div>
+      <h3>Co planować</h3>
+      <label>Maksymalna długość gry (HLTB)<select id="pMax"><option value="0">bez limitu</option><option value="10">do 10 h</option><option value="20">do 20 h</option><option value="40">do 40 h</option><option value="60">do 60 h</option><option value="100">do 100 h</option></select></label>
+      <label>Gry bez danych HLTB liczę jako<select id="pUnk"><option value="5">5 h</option><option value="10">10 h</option><option value="20">20 h</option><option value="30">30 h</option></select></label>
+      <label class="ck"><input type="checkbox" id="pNext"> Gry z Play Next na początku</label>
+      <label class="ck"><input type="checkbox" id="pShelf"> Uwzględnij odłożone (Shelved)</label>
+      <h3>Co jest ważne</h3>
+      <div class="presets">${Object.keys(PLAN_PRESETS).map(k => `<button type="button" class="ghost" data-pp="${esc(k)}">${esc(k)}</button>`).join('')}</div>
+      ${PLAN_W.map(([k, l]) => `<label class="w8">${esc(l)}<input type="range" min="0" max="3" step="1" data-pw="${k}" aria-label="${esc(l)}"></label>`).join('')}
+      <p class="mut" style="font-size:13px;margin:0">Suwak w lewo = nie ma znaczenia, w prawo = bardzo ważne.</p></div></details>`;
+    $('pDet').open = !matchMedia('(max-width:900px)').matches;
+    const save = () => setPlan({ hpw: Math.max(1, Math.min(80, Number($('pHpw').value) || 8)), par: +$('pPar').value, maxH: +$('pMax').value, unknownH: +$('pUnk').value, nextFirst: $('pNext').checked, shelved: $('pShelf').checked,
+      w: Object.fromEntries([...F.querySelectorAll('[data-pw]')].map(i => [i.dataset.pw, +i.value])) });
+    F.addEventListener('change', save);
+    F.addEventListener('click', e => { const b = e.target.closest('[data-pp]'); if (b) setPlan({ w: { ...PLAN_PRESETS[b.dataset.pp] } }); });
+  }
+  const setV = (id, v) => { const el = $(id); if (document.activeElement !== el) el.value = String(v); };
+  setV('pHpw', cfg.hpw); setV('pPar', cfg.par); setV('pMax', cfg.maxH); setV('pUnk', cfg.unknownH);
+  $('pNext').checked = cfg.nextFirst; $('pShelf').checked = cfg.shelved;
+  F.querySelectorAll('[data-pw]').forEach(i => { if (document.activeElement !== i) i.value = cfg.w[i.dataset.pw]; });
+  F.querySelectorAll('[data-pp]').forEach(b => b.setAttribute('aria-pressed', String(PLAN_W.every(([k]) => PLAN_PRESETS[b.dataset.pp][k] === cfg.w[k]))));
+
+  const { out, skipped, tooLong } = buildPlan(cfg);
+  const todo = out.filter(x => !x.now), hrs = Math.round(out.reduce((a, x) => a + x.est.h, 0)), guess = todo.filter(x => x.est.guess).length;
+  const end = out.length ? out[out.length - 1] : null, lastEnd = out.reduce((a, x) => Math.max(a, x.endD), 0);
+  const span = lastEnd < 60 ? Math.round(lastEnd / 7) + ' tyg.' : lastEnd < 730 ? Math.round(lastEnd / 30.4) + ' mies.' : (lastEnd / 365).toFixed(1).replace('.', ',') + ' lat';
+  const endIso = out.reduce((a, x) => x.end > a ? x.end : a, '');
+  const kpi = (v, l) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`;
+  let html = `<div class="psum">${kpi(todo.length, 'gier w planie')}${kpi('~' + hrs + ' h', 'do zagrania')}${kpi(cfg.hpw + ' h', 'tygodniowo')}${kpi(endIso ? span : '–', endIso ? 'do ' + fmt(endIso) : 'brak gier')}</div>`;
+  const notes = [guess ? `${guess} ${plural(guess)} bez danych HLTB liczę po ${cfg.unknownH} h – uzupełnisz je przez „Dopasuj w RAWG” albo odświeżenie z GG.deals.` : '', tooLong ? `Pominięte przez limit długości: ${tooLong}.` : ''].filter(Boolean);
+  if (notes.length) html += `<p class="mut" style="font-size:13px;margin:-4px 0 12px">${esc(notes.join(' '))}</p>`;
+  const firstFive = todo.slice(0, 5);
+  if (todo.length) html += `<div class="pacts"><button type="button" id="pToNext">Ustaw pierwsze ${firstFive.length} jako Play Next</button></div>`;
+  if (!out.length) html += `<div class="empty">Backlog jest pusty${skipped.length ? ' albo wszystkie gry są pominięte' : ''}. Gry ze statusem Backlog pojawią się tutaj.</div>`;
+  let curM = '', n = 0;
+  for (const x of out.slice(0, planShown)) {
+    const m = x.start.slice(0, 7);
+    if (m !== curM) { curM = m; const d = pd(x.start + ''); html += `<h3 class="pmon">${['styczeń', 'luty', 'marzec', 'kwiecień', 'maj', 'czerwiec', 'lipiec', 'sierpień', 'wrzesień', 'październik', 'listopad', 'grudzień'][d.getMonth()]} ${d.getFullYear()}</h3>`; }
+    if (!x.now) n++;
+    const dates = x.start === x.end ? fmt(x.start) : fmt(x.start).replace(/ \d{4}$/, x.start.slice(0, 4) === x.end.slice(0, 4) ? '' : ' ' + x.start.slice(0, 4)) + ' → ' + fmt(x.end);
+    html += `<div class="prow${x.now ? ' now' : ''}" style="--c:${col(x.g.platform)}"><span class="pn">${x.now ? '▶' : n}</span><div class="cv">${thumb(x.g)}</div>
+      <div class="pt" data-open="${esc(x.id)}" tabindex="0"><b>${esc(x.g.title)}</b><div class="pm"><span>${x.est.guess ? '~' : ''}${Math.round(x.est.h * 10) / 10} h${x.now && x.g.hours ? ' (zostało)' : ''}</span><span>${esc(dates)}</span><span>${esc(pfText(x.g))}</span>${whyOf(x)}</div></div>
+      <div class="pb">${x.now ? '' : x.g.next ? '' : `<button type="button" class="ghost" data-pnext="${esc(x.id)}" title="Dodaj do kolejki Play Next">+ Play Next</button>`}${x.now ? '' : `<button type="button" class="ghost" data-pskip="${esc(x.id)}" title="Usuń z planu (gra zostaje na półce)">Pomiń</button>`}</div></div>`;
+  }
+  if (out.length > planShown) html += `<div class="more"><button type="button" id="pMore">Pokaż kolejne (${out.length - planShown})</button></div>`;
+  if (skipped.length) html += `<p class="pskip mut">Pominięte w planie: ${skipped.map(id => `<button type="button" class="linkb" data-punskip="${esc(id)}" title="Przywróć do planu">${esc(Store.get(id).title)}</button>`).join(', ')} · <button type="button" class="linkb" id="pUnskipAll">przywróć wszystkie</button></p>`;
+  $('planOut').innerHTML = html;
+  if ($('pToNext')) $('pToNext').onclick = () => {
+    const ids = firstFive.map(x => x.id), old = queue().filter(([id]) => !ids.includes(id));
+    Store.putMany(old.map(([id, g]) => { const c = { ...g }; delete c.next; return [id, c]; }));
+    renumber(ids); toast(`Play Next: ${ids.length} ${plural(ids.length)} z planu`);
+  };
+  if ($('pMore')) $('pMore').onclick = () => { planShown += 40; renderPlan(); };
+  if ($('pUnskipAll')) $('pUnskipAll').onclick = () => setPlan({ skip: [] });
+  $('planOut').querySelectorAll('[data-pnext]').forEach(b => b.onclick = () => addNext([b.dataset.pnext]));
+  $('planOut').querySelectorAll('[data-pskip]').forEach(b => b.onclick = () => { const id = b.dataset.pskip; setPlan({ skip: [...cfg.skip, id] }); toast('Pominięto „' + Store.get(id).title + '” w planie', () => setPlan({ skip: planCfg().skip.filter(x => x !== id) })); });
+  $('planOut').querySelectorAll('[data-punskip]').forEach(b => b.onclick = () => setPlan({ skip: cfg.skip.filter(x => x !== b.dataset.punskip) }));
+}
+
 // Eksport obecnie wyświetlanej (przefiltrowanej i posortowanej) listy
 function exportDlg() {
   const games = curList.map(id => [id, Store.get(id)]).filter(([, g]) => g);

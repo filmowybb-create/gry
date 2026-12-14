@@ -22,6 +22,11 @@ Twoja prywatna aplikacja do kolekcji gier i backlogu. Działa na Windows i Andro
 - **Edycja gry:** okno ma trzy zakładki – Podstawowe (status, daty, ocena, godziny, priorytet, Play Next), Kolekcja (platformy, listy, sklepy; liczba przy nazwie to zaznaczone pozycje) i Notatki i dane (notatki, oceny, HLTB, czas wg źródeł). Przyciski Zapisz/Anuluj są zawsze widoczne na dole; Ctrl+Enter zapisuje z każdej zakładki.
 - **Usunięte gry nie wracają:** gra usunięta z półki (w edycji albo hurtowo) jest zapamiętana i importy z GG.deals, Steam i Exophase jej nie dodają ponownie – np. dema. Listę znajdziesz w Ustawienia → Usunięte gry; „Pozwól zaimportować” przywraca grę do importów. Połączenie duplikatów nie blokuje importu.
 - **Eksport listy:** link „Eksportuj listę…” pod filtrami zapisuje to, co akurat widzisz na półce (z filtrami i sortowaniem) do pliku: Excel (.xlsx – wszystkie kolumny, filtry w nagłówku), CSV (średniki, do Arkuszy Google/Numbers) albo tekst (.txt – prosta lista do wklejenia).
+- **Plan grania (zakładka Plan):** układa kolejność ogrywania backlogu i szacuje daty.
+  - Najpierw gry, w które grasz teraz (pozostały czas = HLTB minus zagrane godziny), potem kolejka Play Next, potem reszta backlogu.
+  - Kolejność liczy algorytm z suwakami „Co jest ważne”: priorytet ★, oceny (Metascore/OpenCritic/RAWG), krótkie gry, najdłużej czekające, różnorodność gatunków (kara za te same gatunki co ostatnio) i przeplatanie długich i krótkich. Gotowe zestawy: Zrównoważony, Najpierw najlepsze, Szybko zmniejszyć backlog, Najstarsze najpierw.
+  - Daty wynikają z godzin w tygodniu i liczby gier naraz; gry bez HLTB liczone są po wybranej liczbie godzin.
+  - „Pomiń” usuwa grę z planu (zostaje na półce), „+ Play Next” dodaje ją do kolejki, a „Ustaw pierwsze 5 jako Play Next” zastępuje kolejkę początkiem planu. Ustawienia planu synchronizują się przez Dysk.
 - **Daty:** „Zacznij” wpisuje dzisiejszą datę rozpoczęcia, „Completed” – datę zakończenia. Obie możesz poprawić ręcznie.
 - **Teraz gram:** gry w trakcie na górze, z liczbą dni od startu.
 - **Platformy:** PC, Xbox Series X, Nintendo Switch 2, GeForce Now, Inna – każda z własnym kolorem.

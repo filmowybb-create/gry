@@ -12,6 +12,7 @@ const Store = (() => {
     games: {},                                   // id → gra (usunięte: {deleted:true, updated})
     steam: { workerUrl: '', token: '', updated: 0 }, // synchronizowane między urządzeniami
     lists: {},                                   // id → {name, updated} (usunięte: {deleted:true, updated})
+    plan: { updated: 0 },                        // ustawienia planu grania (synchronizowane)
     settings: { ...DEF },                        // tylko to urządzenie
     local: { driveFileId: '', lastSync: 0, dirty: false },
   };
@@ -24,6 +25,7 @@ const Store = (() => {
         state.games = s.games || {};
         state.steam = { ...state.steam, ...(s.steam || {}) };
         state.lists = s.lists || {};
+        state.plan = { ...state.plan, ...(s.plan || {}) };
         state.settings = { ...DEF, ...(s.settings || {}) };
         state.local = { ...state.local, ...(s.local || {}) };
       }
@@ -45,6 +47,7 @@ const Store = (() => {
   const ignored = () => Object.entries(state.games).filter(([, g]) => g && g.deleted && g.ign && g.ign.title).map(([id, g]) => [id, g.ign]);
   function unignore(ids) { const t = Date.now(); for (const id of ids) if (state.games[id] && state.games[id].deleted) state.games[id] = { deleted: true, updated: t }; changed(); }
   function setSettings(o) { state.settings = { ...state.settings, ...o }; saveLocal(); emit(); }
+  function setPlan(o) { state.plan = { ...o, updated: Date.now() }; changed(); }
   function setSteam(o) { state.steam = { ...state.steam, ...o, updated: Date.now() }; changed(); }
 
   // Dawne statusy → nowe (dane zapisane przed zmianą listy statusów)
@@ -53,7 +56,7 @@ const Store = (() => {
   const list = () => Object.entries(state.games).filter(([, g]) => g && !g.deleted && g.title).map(([id, g]) => [id, fix(g)]);
   const get = id => { const g = state.games[id]; return g && !g.deleted ? fix(g) : null; };
 
-  const exportData = () => ({ v: 1, games: state.games, steam: state.steam, lists: state.lists });
+  const exportData = () => ({ v: 1, games: state.games, steam: state.steam, lists: state.lists, plan: state.plan });
   // listy gier
   const lists = () => Object.entries(state.lists).filter(([, l]) => l && !l.deleted && l.name).sort((a, b) => a[1].name.localeCompare(b[1].name, 'pl'));
   function putList(id, name) { state.lists[id] = { name, updated: Date.now() }; changed(); return id; }
@@ -68,6 +71,7 @@ const Store = (() => {
       if (!lg || (rg.updated || 0) > (lg.updated || 0)) { state.games[id] = rg; any = true; }
     }
     if (remote.steam && (remote.steam.updated || 0) > (state.steam.updated || 0)) { state.steam = remote.steam; any = true; }
+    if (remote.plan && (remote.plan.updated || 0) > (state.plan.updated || 0)) { state.plan = remote.plan; any = true; }
     for (const [id, rl] of Object.entries(remote.lists || {})) {
       const ll = state.lists[id];
       if (!ll || (rl.updated || 0) > (ll.updated || 0)) { state.lists[id] = rl; any = true; }
@@ -82,13 +86,14 @@ const Store = (() => {
     if (ka.some(k => !b[k] || (b[k].updated || 0) !== (a[k].updated || 0))) return true;
     const la = state.lists, lb = (remote && remote.lists) || {};
     if (Object.keys(la).length !== Object.keys(lb).length || Object.keys(la).some(k => !lb[k] || (lb[k].updated || 0) !== (la[k].updated || 0))) return true;
+    if ((remote.plan && remote.plan.updated || 0) !== (state.plan.updated || 0)) return true;
     return (remote.steam && remote.steam.updated || 0) !== (state.steam.updated || 0);
   }
 
   load();
   return {
-    get state() { return state; }, get settings() { return state.settings; }, get local() { return state.local; }, get steam() { return state.steam; },
-    newId, put, putMany, remove, removeMany, ignored, unignore, get, list, lists, putList, removeList, setSettings, setSteam, saveLocal, exportData, merge, differsFrom,
+    get state() { return state; }, get settings() { return state.settings; }, get local() { return state.local; }, get steam() { return state.steam; }, get plan() { return state.plan; },
+    newId, put, putMany, remove, removeMany, ignored, unignore, get, list, lists, putList, removeList, setSettings, setSteam, setPlan, saveLocal, exportData, merge, differsFrom,
     on: f => listeners.add(f),
   };
 })();

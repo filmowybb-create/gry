@@ -21,6 +21,7 @@
         <a href="#polka" data-v="polka">Półka</a>
         <a href="#listy" data-v="listy">Listy</a>
         <a href="#dziennik" data-v="dziennik">Dziennik</a>
+        <a href="#plan" data-v="plan">Plan</a>
         <a href="#statystyki" data-v="statystyki">Statystyki</a>
       </nav>
       <span class="grow"></span>
@@ -104,6 +105,18 @@
         <div class="tabs" id="jTabs" role="group" aria-label="Rodzaj wpisów"></div>
         <div class="jsum" id="jSum"></div>
         <div id="journal"></div>
+      </div>
+    </section>
+
+    <!-- PLAN GRANIA -->
+    <section class="view" id="v-plan" hidden>
+      <div class="band">
+        <div class="head"><h2>Plan grania</h2></div>
+        <p class="mut lead">Kolejność ogrywania backlogu ułożona według tego, co dla Ciebie ważne, z szacowanymi datami na podstawie HowLongToBeat i czasu, jaki masz w tygodniu. Gry z Play Next idą na początek, a gry, w które grasz teraz, zajmują pierwsze tygodnie.</p>
+        <div class="plan-grid">
+          <form class="card plan-cfg" id="planCfg" onsubmit="return false"></form>
+          <div id="planOut"></div>
+        </div>
       </div>
     </section>
 
