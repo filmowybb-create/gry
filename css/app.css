@@ -83,6 +83,8 @@ button,.brand{white-space:nowrap}
 .seg button[aria-pressed=true]{background:var(--soft);color:var(--ink)}
 #selBtn[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .count{font-size:13px;margin:12px 0 8px}
+.cntbar{display:flex;justify-content:space-between;align-items:center;gap:12px}.cntbar .linkb{font-size:13px}
+.expf{display:grid;gap:8px;margin:12px 0}.expf label{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line);border-radius:12px;cursor:pointer}.expf label:has(input:checked){border-color:var(--acc)}.expf small{display:block;color:var(--mut);font-size:13px}
 
 /* status: kropka + nazwa */
 .st{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;white-space:nowrap}

@@ -44,7 +44,7 @@ const pfText = g => platsOf(g).map(p => PF_SHORT[p] || p).join(' + ');
 const PF_SHORT = { 'PC': 'PC', 'Xbox Series X': 'Xbox', 'Nintendo Switch 2': 'Switch 2', 'GeForce Now': 'GFN', 'Inna': 'Inna' };
 
 let fInc = new Set(), fExc = new Set(), shown = PAGE, lastDel = null, tTimer, undoFn = null;
-let curView = 'polka', selecting = false, curList = [];
+let curView = 'polka', selecting = false, curList = []; let curDesc = '';
 const jOn = new Set(['start', 'end', 'change']); let jSt = '', sMonth = null;
 const selected = new Set();
 let viewMode = 'grid';
@@ -244,6 +244,8 @@ function renderShelf() {
   }[so];
   list.sort((a, b) => fInc.size === 1 && fInc.has('next') && !fExc.size ? a[1].next - b[1].next : by(a[1], b[1]));
   curList = list.map(([id]) => id);
+  const nameOf = { next: 'Play Next', ...ST };
+  curDesc = [fInc.size ? [...fInc].map(k => nameOf[k]).join(' + ') : '', fExc.size ? 'bez ' + [...fExc].map(k => nameOf[k]).join(', ') : '', pf, sf, gf, ff, $('q').value.trim() && '„' + $('q').value.trim() + '”', nAdv ? 'filtry zaawansowane: ' + nAdv : ''].filter(Boolean).join(' · ');
   const nf = [pf, sf, gf, ff].filter(Boolean).length + nAdv + (so !== DEFAULT_SORT ? 1 : 0);
   $('fBtn').textContent = nf ? `Filtry (${nf})` : 'Filtry';
   $('count').textContent = list.length === all.length ? `${all.length} ${plural(all.length).replace('grę', 'gra')} na półce` : `${list.length} z ${all.length}`;
@@ -331,6 +333,63 @@ $('selSt').onchange = e => {
   selected.clear(); render();
   toast(`Zmieniono status ${ids.length} ${plural(ids.length)} na ${ST[s]}`, () => Store.putMany(prev));
 };
+// Eksport obecnie wyświetlanej (przefiltrowanej i posortowanej) listy
+function exportDlg() {
+  const games = curList.map(id => [id, Store.get(id)]).filter(([, g]) => g);
+  if (!games.length) { toast('Brak gier do eksportu – zmień filtry'); return; }
+  const fmtSel = Store.settings.expFmt || 'xlsx';
+  openDlg(`<h2>Eksport listy</h2>
+    <p>Zapiszę <b>${games.length}</b> ${plural(games.length)} w kolejności z półki${curDesc ? ` (filtr: ${esc(curDesc)})` : ' (cała półka)'}.</p>
+    <div class="expf">
+      <label><input type="radio" name="ef" value="xlsx" ${fmtSel === 'xlsx' ? 'checked' : ''}><span><b>Excel (.xlsx)</b><small>Wszystkie dane w kolumnach, z filtrami w nagłówku: status, daty, oceny, godziny, HLTB, sklepy, listy, notatki.</small></span></label>
+      <label><input type="radio" name="ef" value="csv" ${fmtSel === 'csv' ? 'checked' : ''}><span><b>CSV</b><small>Te same kolumny jako tekst rozdzielany średnikami – do Arkuszy Google, Numbers lub innych programów.</small></span></label>
+      <label><input type="radio" name="ef" value="txt" ${fmtSel === 'txt' ? 'checked' : ''}><span><b>Plik tekstowy (.txt)</b><small>Prosta lista do czytania lub wklejenia, np. „Hades — Completed · PC · 8/10 · 42 h”.</small></span></label>
+    </div>
+    <div class="dbtn"><button id="exX">Anuluj</button><button class="pri" id="exGo">Pobierz plik</button></div>`);
+  $('exX').onclick = closeDlg;
+  $('exGo').onclick = () => {
+    const f = $('dlg').querySelector('[name=ef]:checked').value;
+    Store.setSettings({ expFmt: f });
+    const L = Object.fromEntries(Store.lists().map(([id, l]) => [id, l.name]));
+    const num = v => (v === null || v === undefined || v === '' || isNaN(Number(v))) ? '' : Number(v);
+    const cols = [
+      ['Tytuł', 'text', 36, g => g.title], ['Status', 'text', 12, g => ST[g.status] || g.status], ['Play Next', 'num', 9, g => g.next || ''],
+      ['Priorytet', 'text', 9, g => g.priority ? 'tak' : ''], ['Platforma', 'text', 16, g => g.platform || ''],
+      ['Inne platformy', 'text', 16, g => platsOf(g).slice(1).join(', ')], ['Format', 'text', 12, g => g.format || ''],
+      ['Sklepy', 'text', 20, g => storesOf(g).join(', ')], ['Moja ocena', 'num', 10, g => num(g.rating)],
+      ['Rozpoczęta', 'date', 12, g => g.started || ''], ['Zakończona', 'date', 12, g => g.finished || ''],
+      ['Godziny', 'num', 9, g => num(g.hours)], ['HLTB główny', 'num', 11, g => num((g.hltb || {}).main)],
+      ['HLTB +dodatki', 'num', 12, g => num((g.hltb || {}).extra)], ['HLTB 100%', 'num', 10, g => num((g.hltb || {}).comp)],
+      ['Metascore', 'num', 10, g => num((g.scores || {}).meta || (g.rawg || {}).metacritic)], ['Metacritic gracze', 'num', 11, g => num((g.scores || {}).metaUser)],
+      ['OpenCritic', 'num', 10, g => num((g.scores || {}).oc)], ['Steam', 'text', 18, g => (g.scores || {}).steam || ''],
+      ['RAWG (z 5)', 'num', 10, g => num((g.rawg || {}).rating)], ['Premiera', 'date', 12, g => relOf(g)],
+      ['Gatunki', 'text', 24, g => genresOf(g).join(', ')], ['Listy', 'text', 18, g => (g.lists || []).map(id => L[id]).filter(Boolean).join(', ')],
+      ['Ostatnio grane', 'date', 13, g => g.lastPlayed || ''], ['Dodana', 'date', 12, g => g.added || ''], ['Notatki', 'text', 40, g => (g.notes || '').replace(/\s*\n\s*/g, ' / ')],
+    ];
+    const rows = games.map(([, g]) => cols.map(c => c[3](g)));
+    const base = 'polka-gier-' + today();
+    let blob, name;
+    if (f === 'xlsx') { blob = Xlsx.build(cols.map(([name, type, width]) => ({ name, type, width })), rows, 'Gry'); name = base + '.xlsx'; }
+    else if (f === 'csv') {
+      const q = v => { const t = String(v ?? ''); return /[;"\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+      const dec = v => typeof v === 'number' ? String(v).replace('.', ',') : v;
+      blob = new Blob(['\ufeff' + [cols.map(c => c[0]), ...rows.map(r => r.map(dec))].map(r => r.map(q).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }); name = base + '.csv';
+    } else {
+      const line = (g, i) => {
+        const h = g.hltb || {}, sc = g.scores || {};
+        const bits = [ST[g.status] || g.status, pfText(g), g.rating && g.rating + '/10', g.hours && g.hours + ' h', h.main && 'HLTB ' + h.main + ' h', (sc.meta || sc.oc) && (sc.meta ? 'MC ' + sc.meta : 'OC ' + sc.oc),
+          g.started && 'start ' + g.started, g.finished && 'koniec ' + g.finished, g.next && 'Play Next #' + g.next].filter(Boolean);
+        return `${i + 1}. ${g.priority ? '★ ' : ''}${g.title} — ${bits.join(' · ')}${g.notes ? '\n   ' + g.notes.replace(/\s*\n\s*/g, ' / ') : ''}`;
+      };
+      const head = `Półka gier – ${games.length} ${plural(games.length)}${curDesc ? ' – ' + curDesc : ''} – ${today()}`;
+      blob = new Blob([head + '\n' + '='.repeat(Math.min(head.length, 60)) + '\n\n' + games.map(([, g], i) => line(g, i)).join('\n') + '\n'], { type: 'text/plain;charset=utf-8' }); name = base + '.txt';
+    }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+    closeDlg(); toast(`Zapisano ${games.length} ${plural(games.length)} do pliku ${name}`);
+  };
+}
+$('expBtn').onclick = exportDlg;
 $('selDel').onclick = () => {
   if (!selected.size) return;
   const b = $('selDel');
