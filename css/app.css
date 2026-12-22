@@ -15,7 +15,8 @@ h3{font-size:15px;font-weight:700}
 button,input,select,textarea{font:inherit;font-size:15px;color:inherit}
 button{cursor:pointer;min-height:40px;border-radius:10px;border:1px solid var(--line);background:var(--panel);padding:0 14px;font-weight:600}
 button:disabled{opacity:.5;cursor:default}
-button.ghost{background:transparent}
+button.ghost,a.btn{background:transparent}
+a.btn{border-radius:10px;border:1px solid var(--line);font-weight:600;color:inherit}a.btn:hover{background:var(--soft)}
 button.ghost:hover{background:var(--soft)}
 .pri{background:var(--acc);border-color:var(--acc);color:#fff}
 .mut{color:var(--mut)}
@@ -401,3 +402,16 @@ button.col.on span{color:var(--ink);font-weight:700}
 .pskip{margin-top:16px;font-size:14px}
 @media(max-width:900px){.plan-grid{grid-template-columns:1fr}.plan-cfg{position:static}.psum{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:640px){.prow{grid-template-columns:40px minmax(0,1fr);gap:10px}.prow .pn{display:none}.prow .pb{grid-column:1/-1}.prow .pb button{flex:1}}
+
+/* podobne gry */
+.ttl-b{display:flex;gap:6px;flex:none}
+.dlg.simd{width:min(720px,100%)}
+.simd .sh{margin:16px 0 8px;font-size:15px}.simd .sm{font-size:13px;margin:8px 0}
+.srow{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px;border:1px solid var(--line);border-radius:12px;margin-bottom:8px;background:var(--panel)}
+.srow[data-open]{cursor:pointer}.srow[data-open]:hover{border-color:var(--mut)}
+.srow .cv{width:52px;height:52px;border-radius:8px;overflow:hidden;position:relative;background:var(--soft)}
+.srow .cv img{width:100%;height:100%;object-fit:cover;position:absolute;inset:0}.srow .cv .ph{display:grid;place-items:center;height:100%;font-size:13px;font-weight:700;color:var(--mut)}
+.srow .st2{min-width:0}.srow .st2 b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.srow .pm{font-size:13px;color:var(--mut);display:flex;flex-wrap:wrap;gap:4px 8px;margin-top:3px;align-items:center}
+.srow .sb{display:flex;gap:6px}.srow .sb .btn{min-height:32px;font-size:13px;padding:0 10px;display:inline-flex;align-items:center;text-decoration:none}
+@media(max-width:640px){.srow{grid-template-columns:44px minmax(0,1fr)}.srow .cv{width:44px;height:44px}.srow .sb{grid-column:1/-1}.srow .sb .btn{flex:1;justify-content:center}.ttl-row{flex-wrap:wrap}}

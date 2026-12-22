@@ -39,6 +39,9 @@ const initials = t => String(t || '?').replace(/[^\p{L}\p{N} ]/gu, '').split(/\s
 const thumb = g => `<span class="ph">${esc(initials(g.title))}</span>${cover(g)}`;
 const relOf = g => (g.rawg || {}).released || '';
 const genresOf = g => ((g.rawg || {}).genres || []);
+// tagi RAWG bez ogólników (osiągnięcia, kontroler itp.) – do szukania podobnych gier
+const TAG_SKIP = new Set(['singleplayer', 'multiplayer', 'steam-achievements', 'full-controller-support', 'steam-cloud', 'steam-trading-cards', 'partial-controller-support', 'steam-leaderboards', 'controller', 'achievements', 'cloud-saves', 'in-app-purchases', 'stats', 'steam-workshop', 'remote-play', 'remote-play-together', 'remote-play-on-tv', 'exclusive', 'true-exclusive', 'console-exclusive', 'steamvr-collectibles', 'great-soundtrack', 'includes-level-editor', 'captions-available', 'commentary-available', 'steam-turn-notifications', 'online-multiplayer', 'cross-platform-multiplayer', 'family-sharing', 'valve-anti-cheat-enabled', 'tracked-controller-support', 'controller-support', 'vr', 'ea-origin', 'xbox-live', 'playstation-trophies', 'nintendo-switch-online', 'free-to-play', 'early-access', 'mod', 'demo', 'dlc', 'soundtrack', 'software', 'utilities', 'online', 'lan', 'mmo', 'local-multiplayer', 'split-screen-pvp', 'online-pvp', 'pvp', 'pve', 'online-pve', 'local-pvp', 'shared-split-screen-pvp', 'shared-split-screen']);
+const tagsOf = m => ((m && m.tags) || []).filter(t => t && (!t.language || t.language === 'eng') && !TAG_SKIP.has(t.slug)).slice(0, 14).map(t => t.slug);
 const platsOf = g => [g.platform, ...((g.platforms || []).filter(p => p && p !== g.platform))];
 const pfText = g => platsOf(g).map(p => PF_SHORT[p] || p).join(' + ');
 const PF_SHORT = { 'PC': 'PC', 'Xbox Series X': 'Xbox', 'Nintendo Switch 2': 'Switch 2', 'GeForce Now': 'GFN', 'Inna': 'Inna' };
@@ -334,6 +337,115 @@ $('selSt').onchange = e => {
   selected.clear(); render();
   toast(`Zmieniono status ${ids.length} ${plural(ids.length)} na ${ST[s]}`, () => Store.putMany(prev));
 };
+/* ---------- Podobne gry ---------- */
+const simCache = new Map();
+const rawgGet = async (path, key) => {
+  const r = await fetch(`https://api.rawg.io/api/${path}${path.includes('?') ? '&' : '?'}key=${encodeURIComponent(key)}`);
+  if (r.status === 401 || r.status === 403) throw new Error('RAWG odrzucił klucz API');
+  if (r.status === 429) throw new Error('wykorzystano limit zapytań RAWG');
+  if (!r.ok) throw new Error('RAWG: błąd ' + r.status);
+  return r.json();
+};
+const rawgImg = u => u && /^https:\/\/media\.rawg\.io\//.test(u) ? u.replace('/media/', '/media/crop/600/400/') : '';
+const pretty = t => t.replace(/-/g, ' ');
+// podobieństwo: wspólne tagi (najważniejsze), wspólne gatunki, ta sama seria
+function simScore(aT, aG, bT, bG) {
+  const ti = aT.filter(t => bT.includes(t)), gi = aG.filter(t => bG.includes(t));
+  const tS = aT.length && bT.length ? ti.length / Math.sqrt(aT.length * bT.length) : 0;
+  const gS = aG.length && bG.length ? gi.length / Math.max(aG.length, bG.length) : 0;
+  return { s: (aT.length && bT.length ? 2 * tS + gS : gS * 1.2), ti, gi };
+}
+async function similarDlg(id) {
+  const g = Store.get(id); if (!g) return;
+  const key = Store.steam.rawgKey;
+  openDlg(`<h2>Podobne do: ${esc(g.title)}</h2>
+    <div id="simBody"><p class="mut">Szukam podobnych gier…</p></div>
+    <div class="dbtn"><button type="button" id="simBack">← Wróć do gry</button><button class="pri" type="button" id="simX">Zamknij</button></div>`, 'simd');
+  $('simBack').onclick = () => gameForm(id); $('simX').onclick = closeDlg;
+  const body = $('simBody');
+  let src = { tags: (g.rawg || {}).tags || [], genres: genresOf(g).map(x => x.toLowerCase()), series: new Set(), cands: [], err: '' };
+  if (key) {
+    try {
+      if (simCache.has(id)) src = simCache.get(id);
+      else {
+        let rid = (g.rawg || {}).id;
+        if (!rid) { const j = await rawgGet(`games?search=${encodeURIComponent(ggClean(g.title))}&page_size=8`, key); const m = rawgPick(g.title, j.results, g.platform); rid = m && m.id; }
+        if (!rid) throw new Error('nie znalazłem tej gry w RAWG – użyj „Dopasuj w RAWG”');
+        const d = await rawgGet(`games/${rid}`, key);
+        src.tags = tagsOf(d); src.genres = (d.genres || []).map(x => x.name.toLowerCase());
+        // zapamiętaj tagi przy grze (bez ruszania statusów i dziennika)
+        const cur = Store.get(id); Store.put(id, { ...cur, rawg: { ...(cur.rawg || {}), id: rid, slug: d.slug, genres: (d.genres || []).map(x => x.name), tags: src.tags, metacritic: (cur.rawg || {}).metacritic || d.metacritic || null, released: (cur.rawg || {}).released || d.released || '', ts: (cur.rawg || {}).ts || Date.now() } });
+        const gs = (d.genres || []).map(x => x.slug).slice(0, 2).join(','), t3 = src.tags.slice(0, 3);
+        const qs = [`games/${rid}/game-series?page_size=12`, ...t3.map(t => `games?tags=${t}${gs ? '&genres=' + gs : ''}&ordering=-added&page_size=40`), t3.length >= 2 ? `games?tags=${t3.slice(0, 2).join(',')}&ordering=-rating&page_size=40` : ''].filter(Boolean);
+        const res = await Promise.all(qs.map(q => rawgGet(q, key).catch(() => ({ results: [] }))));
+        (res[0].results || []).forEach(m => src.series.add(m.id));
+        const seen = new Map();
+        res.flatMap(r => r.results || []).forEach(m => { if (m && m.id !== rid && !seen.has(m.id)) seen.set(m.id, m); });
+        src.cands = [...seen.values()];
+        simCache.set(id, src);
+      }
+    } catch (e) { src.err = e.message; }
+  }
+  if (!$('simBody')) return;
+  const all = Store.list().filter(([x]) => x !== id), idx = titleIndex(all), me = norm(ggClean(g.title));
+  const ownedBy = m => { const c = idx.get(norm(ggClean(m.name))); return c && c.length ? c[0][0] : null; };
+  // 1) z kolekcji
+  const rawgBoost = new Map();
+  for (const m of src.cands) { const o = ownedBy(m); if (o) rawgBoost.set(o, src.series.has(m.id) ? 'z tej samej serii' : 'polecana przez RAWG'); }
+  const owned = all.filter(([, x]) => norm(ggClean(x.title)) !== me).map(([oid, x]) => {
+    const r = simScore(src.tags, src.genres, (x.rawg || {}).tags || [], genresOf(x).map(v => v.toLowerCase()));
+    const b = rawgBoost.get(oid); return { oid, x, ...r, s: r.s + (b ? (b.startsWith('z tej') ? 1.5 : 0.8) : 0), b };
+  }).filter(o => o.s > 0.25).sort((a, b) => b.s - a.s || (qualOf(b.x) || 0) - (qualOf(a.x) || 0));
+  // 2) warte kupienia
+  const fresh = src.cands.filter(m => !ownedBy(m) && !(m.name || '').match(/\b(demo|soundtrack|dlc|season pass|playtest)\b/i)).map(m => {
+    const mT = tagsOf(m), mG = (m.genres || []).map(x => x.name.toLowerCase()), r = simScore(src.tags, src.genres, mT, mG);
+    const q = m.metacritic ? (m.metacritic - 60) / 35 : m.rating ? (m.rating * 20 - 60) / 35 : 0.2, pop = Math.min(1, Math.log10((m.added || 1) + 1) / 5);
+    const ser = src.series.has(m.id);
+    return { m, ...r, ser, s: r.s + 0.6 * Math.max(0, Math.min(1, q)) + 0.3 * pop + (ser ? 1.2 : 0) };
+  }).sort((a, b) => b.s - a.s);
+  const noTags = all.filter(([, x]) => (x.rawg || {}).id && !(x.rawg || {}).tags).length;
+  const why = (ti, gi, extra) => [extra, ...ti.slice(0, 4).map(pretty), ...(ti.length ? [] : gi.slice(0, 2))].filter(Boolean).map(t => `<span class="why">${esc(t)}</span>`).join('');
+  const ownedRow = o => `<div class="srow" data-open="${esc(o.oid)}" tabindex="0"><div class="cv">${thumb(o.x)}</div><div class="st2"><b>${esc(o.x.title)}</b><div class="pm">${stLabel(o.x.status)}<span>${esc(pfText(o.x))}</span>${o.x.rating ? `<span>★ ${esc(o.x.rating)}/10</span>` : ''}${why(o.ti, o.gi, o.b)}</div></div></div>`;
+  const newRow = c => { const m = c.m, img = rawgImg(m.background_image);
+    return `<div class="srow"><div class="cv">${img ? `<img alt="" loading="lazy" src="${esc(img)}">` : `<span class="ph">${esc(initials(m.name))}</span>`}</div><div class="st2"><b>${esc(m.name)}</b>
+      <div class="pm"><span>${esc((m.released || '').slice(0, 4))}</span>${m.metacritic ? `<span>MC ${esc(m.metacritic)}</span>` : m.rating ? `<span>RAWG ${esc(m.rating)}/5</span>` : ''}${why(c.ti, c.gi, c.ser ? 'z tej samej serii' : '')}</div></div>
+      <div class="sb"><a class="btn ghost" target="_blank" rel="noopener" href="https://gg.deals/search/?title=${encodeURIComponent(m.name)}">Cena na GG.deals</a><a class="btn ghost" target="_blank" rel="noopener" href="https://rawg.io/games/${esc(m.slug || m.id)}">RAWG</a></div></div>`; };
+  let ownN = 3, newN = 3;
+  const draw = () => {
+    if (!$('simBody')) return;
+    body.innerHTML = `<h3 class="sh">Masz w kolekcji</h3>
+      ${owned.length ? owned.slice(0, ownN).map(ownedRow).join('') + (owned.length > ownN ? `<button type="button" class="linkb" id="simMoreO">Pokaż więcej (${Math.min(owned.length - ownN, 6)})</button>` : '') : '<p class="mut">Nie znalazłem podobnych gier na półce.</p>'}
+      ${noTags > 20 ? `<p class="mut sm">Dopasowanie w kolekcji jest dokładniejsze, gdy gry mają tagi z RAWG – teraz ma je ${all.length - noTags} z ${all.length}. <button type="button" class="linkb" id="simTags">Pobierz tagi dla kolekcji</button></p>` : ''}
+      <h3 class="sh">Warto mieć</h3>
+      ${!key ? '<p class="mut">Do propozycji spoza kolekcji potrzebny jest klucz RAWG (Import → Oceny z RAWG).</p>'
+        : src.err ? `<p class="mut">Nie udało się pobrać propozycji: ${esc(src.err)}.</p>`
+        : fresh.length ? fresh.slice(0, newN).map(newRow).join('') + (fresh.length > newN ? `<button type="button" class="linkb" id="simMoreN">Pokaż więcej (${Math.min(fresh.length - newN, 6)})</button>` : '') : '<p class="mut">Brak propozycji – wszystkie podobne gry z RAWG już masz.</p>'}
+      <p class="mut sm">Propozycje i tagi: RAWG. Ceny sprawdzisz w GG.deals.</p>`;
+    if ($('simMoreO')) $('simMoreO').onclick = () => { ownN += 6; draw(); };
+    if ($('simMoreN')) $('simMoreN').onclick = () => { newN += 6; draw(); };
+    if ($('simTags')) $('simTags').onclick = () => rawgTags(() => { simCache.delete(id); similarDlg(id); });
+  };
+  draw();
+}
+// tagi RAWG dla gier, które mają już dopasowanie (1 zapytanie na grę)
+function rawgTags(done) {
+  const key = Store.steam.rawgKey;
+  const list = Store.list().filter(([, x]) => (x.rawg || {}).id && !(x.rawg || {}).tags).map(([i]) => i);
+  openDlg(`<h2>Tagi z RAWG</h2><p>Pobiorę tagi dla <b>${list.length}</b> ${plural(list.length)} (ok. ${Math.max(1, Math.ceil(list.length / 400))} min). Gry bez dopasowania w RAWG uzupełnisz przez Import → Oceny z RAWG.</p>
+    <p id="tgProg" class="mut"></p><div class="dbtn"><button id="tgX">Zamknij</button><button class="pri" id="tgGo">Pobierz</button></div>`);
+  let running = false, stop = false;
+  $('tgX').onclick = () => { if (running) { stop = true; $('tgX').textContent = 'Kończę…'; } else (done ? done() : closeDlg()); };
+  $('tgGo').onclick = async () => {
+    running = true; $('tgGo').disabled = true; $('tgX').textContent = 'Przerwij';
+    const q = list.slice(), batch = []; let n = 0, err = '';
+    const flush = () => { if (batch.length) Store.putMany(batch.splice(0)); };
+    const w = async () => { while (q.length && !stop && !err) { const i = q.shift(), x = Store.get(i); try { const d = await rawgGet(`games/${x.rawg.id}`, key); batch.push([i, { ...x, rawg: { ...x.rawg, tags: tagsOf(d) } }]); } catch (e) { if (/klucz|limit/.test(e.message)) err = e.message; } n++; $('tgProg').textContent = `Pobrano ${n} z ${list.length}…`; if (batch.length >= 40) flush(); await new Promise(r => setTimeout(r, 100)); } };
+    await Promise.all([w(), w(), w()]); flush(); running = false;
+    $('tgProg').textContent = err ? `Przerwano: ${err}. Pobrane tagi są zapisane.` : `Gotowe – tagi ma teraz ${n} ${plural(n)} więcej.`;
+    $('tgX').textContent = done ? 'Wróć do podobnych' : 'Zamknij';
+  };
+}
+
 /* ---------- Plan grania ---------- */
 const PLAN_W = [['pri', '★ Priorytet w backlogu'], ['score', 'Oceny krytyków i graczy'], ['short', 'Krótkie gry najpierw'], ['age', 'Najdłużej czekające'], ['div', 'Różnorodność gatunków'], ['mix', 'Przeplatanie długich i krótkich']];
 const PLAN_PRESETS = {
@@ -830,7 +942,7 @@ function setupRawgSuggest(F, g, isNew, extra) {
     const m = box._res[i];
     inp.value = m.name;
     const data = { rawg: { id: m.id, slug: m.slug, metacritic: m.metacritic || null, rating: m.rating || null, ratings: m.ratings_count || 0,
-      genres: (m.genres || []).map(x => x.name), released: m.released || '', ts: Date.now() } };
+      genres: (m.genres || []).map(x => x.name), tags: tagsOf(m), released: m.released || '', ts: Date.now() } };
     if (m.background_image && /^https:\/\/media\.rawg\.io\//.test(m.background_image) && !g.steamAppId && !g.cover) data.cover = m.background_image.replace('/media/', '/media/crop/600/400/');
     extra.data = data;
     extra.scores = m.metacritic && !(g.scores || {}).meta ? { meta: m.metacritic } : null;
@@ -853,7 +965,7 @@ function gameForm(id) {
   const opt = (arr, v) => arr.map(([k, l]) => `<option value="${esc(k)}" ${k === v ? 'selected' : ''}>${esc(l)}</option>`).join('');
   openDlg(`<form id="gf" class="gform"><div class="gf-head"><h2>${id ? 'Edytuj grę' : 'Dodaj grę'}</h2><div class="f">
     <div class="w ttl"><label>Tytuł<input name="title" required maxlength="140" autocomplete="off" value="${esc(g.title)}"></label>
-      <div class="ttl-row"><span id="rwHint" class="mut"></span>${id ? '<button type="button" class="ghost" id="rwMatch">Dopasuj w RAWG</button>' : ''}</div>
+      <div class="ttl-row"><span id="rwHint" class="mut"></span>${id ? '<span class="ttl-b"><button type="button" class="ghost" id="simBtn" title="Podobne gry z kolekcji i warte kupienia">Podobne gry</button><button type="button" class="ghost" id="rwMatch">Dopasuj w RAWG</button></span>' : ''}</div>
       <div class="sug" id="sug" hidden></div></div></div>
     <div class="gtabs" role="tablist"><button type="button" role="tab" data-gt="0" aria-selected="true">Podstawowe</button><button type="button" role="tab" data-gt="1" aria-selected="false">Kolekcja<span class="n" id="gtN1"></span></button><button type="button" role="tab" data-gt="2" aria-selected="false">Notatki i dane</button></div></div>
     <div class="gf-body"><div class="f gp" data-gp="0">
@@ -879,6 +991,11 @@ function gameForm(id) {
   </div></div><div class="dbtn gf-foot"><button type="button" id="delBtn" style="visibility:${id ? 'visible' : 'hidden'}">Usuń</button>
   <span><span class="kbd mut">Ctrl+Enter</span><button type="button" id="cancel">Anuluj</button><button class="pri" type="submit">Zapisz</button></span></div></form>`, 'gfd');
   const F = $('gf');
+  if ($('simBtn')) $('simBtn').onclick = () => {
+    const dirty = [...F.elements].some(el => el.name && ((el.type === 'checkbox' || el.type === 'radio') ? el.checked !== el.defaultChecked : el.value !== el.defaultValue && !(el.tagName === 'SELECT')) );
+    if (dirty && !confirm('Masz niezapisane zmiany w tej grze. Przejść do podobnych gier bez zapisywania?')) return;
+    similarDlg(id);
+  };
   // zakładki formularza: wszystkie pola zostają w formularzu, ukrywamy tylko panele
   const gTab = i => { F.querySelectorAll('[data-gt]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.gt == i))); F.querySelectorAll('[data-gp]').forEach(p => p.hidden = p.dataset.gp != i); F.querySelector('.gf-body').scrollTop = 0; };
   F.querySelector('.gtabs').onclick = e => { const b = e.target.closest('[data-gt]'); if (b) gTab(b.dataset.gt); };
@@ -1236,7 +1353,7 @@ function rawgFetch() {
       const m = rawgPick(g.title, j.results, g.platform);
       const n2 = { ...g, rawg: m ? {
         id: m.id, slug: m.slug, metacritic: m.metacritic || null, rating: m.rating || null, ratings: m.ratings_count || 0,
-        genres: (m.genres || []).map(x => x.name), released: m.released || '', ts: Date.now(),
+        genres: (m.genres || []).map(x => x.name), tags: tagsOf(m), released: m.released || '', ts: Date.now(),
       } : { none: true, ts: Date.now() } };
       if (m && m.metacritic) {
         const sc = { ...(g.scores || {}) };
