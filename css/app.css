@@ -345,6 +345,8 @@ button.col.on span{color:var(--ink);font-weight:700}
 .adv .rng{display:inline-flex;align-items:center;gap:6px;color:var(--mut)}
 .adv .rng input{width:92px;min-height:36px}
 .adv select{min-height:36px}
+#tagIn{min-height:36px;width:220px;max-width:100%}
+.adv .qk button .mut{font-size:11px;margin-left:2px}
 .adv .qk{display:flex;flex-wrap:wrap;gap:4px}
 .adv .qk button{min-height:32px;border-radius:999px;font-size:13px;font-weight:500;padding:0 11px;background:transparent}
 .adv .qk button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}

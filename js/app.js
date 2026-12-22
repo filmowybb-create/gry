@@ -39,6 +39,7 @@ const initials = t => String(t || '?').replace(/[^\p{L}\p{N} ]/gu, '').split(/\s
 const thumb = g => `<span class="ph">${esc(initials(g.title))}</span>${cover(g)}`;
 const relOf = g => (g.rawg || {}).released || '';
 const genresOf = g => ((g.rawg || {}).genres || []);
+const gTags = g => ((g.rawg || {}).tags || []);
 // tagi RAWG bez ogólników (osiągnięcia, kontroler itp.) – do szukania podobnych gier
 const TAG_SKIP = new Set(['singleplayer', 'multiplayer', 'steam-achievements', 'full-controller-support', 'steam-cloud', 'steam-trading-cards', 'partial-controller-support', 'steam-leaderboards', 'controller', 'achievements', 'cloud-saves', 'in-app-purchases', 'stats', 'steam-workshop', 'remote-play', 'remote-play-together', 'remote-play-on-tv', 'exclusive', 'true-exclusive', 'console-exclusive', 'steamvr-collectibles', 'great-soundtrack', 'includes-level-editor', 'captions-available', 'commentary-available', 'steam-turn-notifications', 'online-multiplayer', 'cross-platform-multiplayer', 'family-sharing', 'valve-anti-cheat-enabled', 'tracked-controller-support', 'controller-support', 'vr', 'ea-origin', 'xbox-live', 'playstation-trophies', 'nintendo-switch-online', 'free-to-play', 'early-access', 'mod', 'demo', 'dlc', 'soundtrack', 'software', 'utilities', 'online', 'lan', 'mmo', 'local-multiplayer', 'split-screen-pvp', 'online-pvp', 'pvp', 'pve', 'online-pve', 'local-pvp', 'shared-split-screen-pvp', 'shared-split-screen']);
 const tagsOf = m => ((m && m.tags) || []).filter(t => t && (!t.language || t.language === 'eng') && !TAG_SKIP.has(t.slug)).slice(0, 14).map(t => t.slug);
@@ -46,7 +47,7 @@ const platsOf = g => [g.platform, ...((g.platforms || []).filter(p => p && p !==
 const pfText = g => platsOf(g).map(p => PF_SHORT[p] || p).join(' + ');
 const PF_SHORT = { 'PC': 'PC', 'Xbox Series X': 'Xbox', 'Nintendo Switch 2': 'Switch 2', 'GeForce Now': 'GFN', 'Inna': 'Inna' };
 
-let fInc = new Set(), fExc = new Set(), shown = PAGE, lastDel = null, tTimer, undoFn = null;
+let fInc = new Set(), fExc = new Set(), fTags = new Set(), shown = PAGE, lastDel = null, tTimer, undoFn = null;
 let curView = 'polka', selecting = false, curList = []; let curDesc = '';
 const jOn = new Set(['start', 'end', 'change']); let jSt = '', sMonth = null;
 const selected = new Set();
@@ -222,7 +223,15 @@ function renderShelf() {
     && (mcMin == null || inRange(critic(g), mcMin, null))
     && (myMin == null || inRange(Number(g.rating) || null, myMin, null))
     && (!played || (played === '0' ? !(g.hours > 0) : g.hours > 0));
-  const nAdv = [hMin != null || hMax != null, mcMin != null, myMin != null, !!played].filter(Boolean).length;
+  const nAdv = [hMin != null || hMax != null, mcMin != null, myMin != null, !!played, fTags.size > 0].filter(Boolean).length;
+  // tagi: lista do podpowiedzi, najczęstsze jako szybkie przyciski, wybrane jako chipy (gra musi mieć wszystkie)
+  const tc = {}; all.forEach(([, g]) => gTags(g).forEach(t => tc[t] = (tc[t] || 0) + 1));
+  const tagsSorted = Object.entries(tc).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  $('tagList').innerHTML = tagsSorted.map(([t, n]) => `<option value="${esc(pretty(t))}">${n} ${plural(n)}</option>`).join('');
+  $('tagSel').innerHTML = [...fTags].map(t => `<button type="button" aria-pressed="true" data-tagx="${esc(t)}" title="Usuń tag z filtra">${esc(pretty(t))} ✕</button>`).join('');
+  $('tagTop').innerHTML = tagsSorted.filter(([t]) => !fTags.has(t)).slice(0, 12).map(([t, n]) => `<button type="button" data-tag="${esc(t)}">${esc(pretty(t))} <span class="mut">${n}</span></button>`).join('');
+  const withT = all.filter(([, g]) => gTags(g).length).length;
+  $('tagNote').innerHTML = !all.length ? '' : withT === 0 ? 'Gry nie mają jeszcze tagów. <button type="button" class="linkb" id="tagFetch">Pobierz tagi z RAWG</button>' : withT < all.length * 0.8 ? `Tagi ma ${withT} z ${all.length} gier. <button type="button" class="linkb" id="tagFetch">Uzupełnij</button>` : '';
   $('advBtn').textContent = nAdv ? `Więcej filtrów (${nAdv})` : 'Więcej filtrów';
   const hKey = `${hMin ?? 0}-${hMax ?? ''}`;
   document.querySelectorAll('[data-hq]').forEach(b => b.setAttribute('aria-pressed', String((hMin != null || hMax != null) && b.dataset.hq === hKey)));
@@ -234,7 +243,7 @@ function renderShelf() {
 
   const stores = [...new Set(all.flatMap(([, g]) => storesOf(g)))].sort();
   $('sf').innerHTML = '<option value="">Wszystkie sklepy</option>' + stores.map(s => `<option ${s === sf ? 'selected' : ''}>${esc(s)}</option>`).join('');
-  const list = all.filter(([, g]) => stOk(g) && (!pf || platsOf(g).includes(pf)) && (!sf || storesOf(g).includes(sf)) && (!gf || genresOf(g).includes(gf)) && advOk(g) && (!ff || (g.format || 'bez formatu') === ff) && (!q || norm(g.title + ' ' + (g.notes || '') + ' ' + (g.familyOwner || '') + ' ' + ((g.rawg || {}).genres || []).join(' ')).includes(q)));
+  const list = all.filter(([, g]) => stOk(g) && (!pf || platsOf(g).includes(pf)) && (!sf || storesOf(g).includes(sf)) && (!gf || genresOf(g).includes(gf)) && advOk(g) && (!fTags.size || [...fTags].every(t => gTags(g).includes(t))) && (!ff || (g.format || 'bez formatu') === ff) && (!q || norm(g.title + ' ' + (g.notes || '') + ' ' + (g.familyOwner || '') + ' ' + ((g.rawg || {}).genres || []).join(' ') + ' ' + gTags(g).map(pretty).join(' ')).includes(q)));
   const by = {
     upd: (a, b) => (b.updated || 0) - (a.updated || 0), title: (a, b) => a.title.localeCompare(b.title, 'pl'),
     pri: (a, b) => (!!b.priority - !!a.priority) || a.title.localeCompare(b.title, 'pl'), hours: (a, b) => (b.hours || 0) - (a.hours || 0),
@@ -249,7 +258,7 @@ function renderShelf() {
   list.sort((a, b) => fInc.size === 1 && fInc.has('next') && !fExc.size ? a[1].next - b[1].next : by(a[1], b[1]));
   curList = list.map(([id]) => id);
   const nameOf = { next: 'Play Next', ...ST };
-  curDesc = [fInc.size ? [...fInc].map(k => nameOf[k]).join(' + ') : '', fExc.size ? 'bez ' + [...fExc].map(k => nameOf[k]).join(', ') : '', pf, sf, gf, ff, $('q').value.trim() && '„' + $('q').value.trim() + '”', nAdv ? 'filtry zaawansowane: ' + nAdv : ''].filter(Boolean).join(' · ');
+  curDesc = [fInc.size ? [...fInc].map(k => nameOf[k]).join(' + ') : '', fExc.size ? 'bez ' + [...fExc].map(k => nameOf[k]).join(', ') : '', pf, sf, gf, ff, $('q').value.trim() && '„' + $('q').value.trim() + '”', fTags.size ? 'tagi: ' + [...fTags].map(pretty).join(' + ') : '', nAdv - (fTags.size ? 1 : 0) > 0 ? 'filtry zaawansowane: ' + (nAdv - (fTags.size ? 1 : 0)) : ''].filter(Boolean).join(' · ');
   const nf = [pf, sf, gf, ff].filter(Boolean).length + nAdv + (so !== DEFAULT_SORT ? 1 : 0);
   $('fBtn').textContent = nf ? `Filtry (${nf})` : 'Filtry';
   $('count').textContent = list.length === all.length ? `${all.length} ${plural(all.length).replace('grę', 'gra')} na półce` : `${list.length} z ${all.length}`;
@@ -633,6 +642,15 @@ function exportDlg() {
   };
 }
 $('expBtn').onclick = exportDlg;
+const addTagF = v => { const t = String(v || '').trim().toLowerCase().replace(/\s+/g, '-'); if (!t) return; fTags.add(t); $('tagIn').value = ''; shown = PAGE; render(); };
+$('tagIn').addEventListener('change', () => addTagF($('tagIn').value));
+$('tagIn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addTagF($('tagIn').value); } });
+$('adv').addEventListener('click', e => {
+  const a = e.target.closest('[data-tag]'), x = e.target.closest('[data-tagx]');
+  if (a) addTagF(a.dataset.tag);
+  else if (x) { fTags.delete(x.dataset.tagx); shown = PAGE; render(); }
+  else if (e.target.id === 'tagFetch') rawgTags();
+});
 $('selDel').onclick = () => {
   if (!selected.size) return;
   const b = $('selDel');
@@ -1742,7 +1760,7 @@ $('adv').addEventListener('click', e => {
   const h = e.target.closest('[data-hq]'), m = e.target.closest('[data-mq]');
   if (h) { const [a, z] = h.dataset.hq.split('-'); const on = h.getAttribute('aria-pressed') === 'true'; $('hMin').value = on || a === '0' ? '' : a; $('hMax').value = on ? '' : z; }
   else if (m) { $('mcMin').value = m.getAttribute('aria-pressed') === 'true' ? '' : m.dataset.mq; }
-  else if (e.target.id === 'advClear') { ['hMin', 'hMax', 'mcMin', 'myMin', 'played'].forEach(i => $(i).value = ''); $('needData').checked = false; }
+  else if (e.target.id === 'advClear') { ['hMin', 'hMax', 'mcMin', 'myMin', 'played', 'tagIn'].forEach(i => $(i).value = ''); $('needData').checked = false; fTags.clear(); }
   else return;
   shown = PAGE; render();
 });
