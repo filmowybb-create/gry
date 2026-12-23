@@ -413,7 +413,8 @@ async function similarDlg(id) {
     return { m, ...r, ser, s: r.s + 0.6 * Math.max(0, Math.min(1, q)) + 0.3 * pop + (ser ? 1.2 : 0) };
   }).sort((a, b) => b.s - a.s);
   const noTags = all.filter(([, x]) => (x.rawg || {}).id && !(x.rawg || {}).tags).length;
-  const why = (ti, gi, extra) => [extra, ...ti.slice(0, 4).map(pretty), ...(ti.length ? [] : gi.slice(0, 2))].filter(Boolean).map(t => `<span class="why">${esc(t)}</span>`).join('');
+  const why = (ti, gi, extra) => (extra ? `<span class="why">${esc(extra)}</span>` : '') + ti.slice(0, 4).map(t => `<span class="why">${esc(pretty(t))}</span>`).join('') + (ti.length ? '' : gi.slice(0, 2).map(t => `<span class="why">${esc(t)}</span>`).join(''));
+  const srcTags = src.tags.length ? `<p class="sm mut tagl">Tagi tej gry: ${src.tags.map(t => `<button type="button" class="why" data-ftag="${esc(t)}" title="Pokaż na półce gry z tym tagiem">${esc(pretty(t))}</button>`).join('')}</p>` : '';
   const ownedRow = o => `<div class="srow" data-open="${esc(o.oid)}" tabindex="0"><div class="cv">${thumb(o.x)}</div><div class="st2"><b>${esc(o.x.title)}</b><div class="pm">${stLabel(o.x.status)}<span>${esc(pfText(o.x))}</span>${o.x.rating ? `<span>★ ${esc(o.x.rating)}/10</span>` : ''}${why(o.ti, o.gi, o.b)}</div></div></div>`;
   const newRow = c => { const m = c.m, img = rawgImg(m.background_image);
     return `<div class="srow"><div class="cv">${img ? `<img alt="" loading="lazy" src="${esc(img)}">` : `<span class="ph">${esc(initials(m.name))}</span>`}</div><div class="st2"><b>${esc(m.name)}</b>
@@ -422,7 +423,7 @@ async function similarDlg(id) {
   let ownN = 3, newN = 3;
   const draw = () => {
     if (!$('simBody')) return;
-    body.innerHTML = `<h3 class="sh">Masz w kolekcji</h3>
+    body.innerHTML = `${srcTags}<h3 class="sh">Masz w kolekcji</h3>
       ${owned.length ? owned.slice(0, ownN).map(ownedRow).join('') + (owned.length > ownN ? `<button type="button" class="linkb" id="simMoreO">Pokaż więcej (${Math.min(owned.length - ownN, 6)})</button>` : '') : '<p class="mut">Nie znalazłem podobnych gier na półce.</p>'}
       ${noTags > 20 ? `<p class="mut sm">Dopasowanie w kolekcji jest dokładniejsze, gdy gry mają tagi z RAWG – teraz ma je ${all.length - noTags} z ${all.length}. <button type="button" class="linkb" id="simTags">Pobierz tagi dla kolekcji</button></p>` : ''}
       <h3 class="sh">Warto mieć</h3>
@@ -642,6 +643,15 @@ function exportDlg() {
   };
 }
 $('expBtn').onclick = exportDlg;
+// klik w tag (edycja gry, podobne gry) → półka przefiltrowana po tym tagu
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-ftag]'); if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  fTags.clear(); fTags.add(b.dataset.ftag); closeDlg();
+  if (location.hash && location.hash !== '#polka') location.hash = '#polka';
+  $('adv').hidden = false; $('advBtn').setAttribute('aria-expanded', 'true'); shown = PAGE; render();
+  toast('Półka: gry z tagiem „' + pretty(b.dataset.ftag) + '”');
+}, true);
 const addTagF = v => { const t = String(v || '').trim().toLowerCase().replace(/\s+/g, '-'); if (!t) return; fTags.add(t); $('tagIn').value = ''; shown = PAGE; render(); };
 $('tagIn').addEventListener('change', () => addTagF($('tagIn').value));
 $('tagIn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addTagF($('tagIn').value); } });
@@ -911,13 +921,14 @@ function details(g) {
   const rw = g.rawg || {};
   if (rw.rating) rows.push(['RAWG', 'gracze ' + rw.rating + ' / 5' + (rw.ratings ? ' (' + rw.ratings + ' ocen)' : '')]);
   if (rw.genres && rw.genres.length) rows.push(['Gatunki', rw.genres.join(', ')]);
+  if (rw.tags && rw.tags.length) rows.push(['Tagi', { html: `<span class="tagl">${rw.tags.map(t => `<button type="button" class="why" data-ftag="${esc(t)}" title="Pokaż gry z tym tagiem">${esc(pretty(t))}</button>`).join('')}</span>` }]);
   if (rw.released) rows.push(['Premiera', fmt(rw.released)]);
   const ggUrl = g.ggSlug ? `https://gg.deals/game/${encodeURIComponent(g.ggSlug)}/` : `https://gg.deals/search/?title=${encodeURIComponent(ggClean(g.title))}`;
   const refresh = `<p class="mut" style="font-size:12.5px;margin:10px 0 0"><a href="${ggUrl}" target="_blank" rel="noopener" class="chip" style="text-decoration:none">Odśwież z GG.deals ↗</a> – otworzy stronę gry na GG.deals; kliknij tam zakładkę „Półka gier – eksport”, a HLTB i oceny wrócą tutaj.</p>`;
   if (!rows.length) return `<div class="w info"><b>Informacje</b>${refresh}</div>`;
   const link = (g.ggSlug ? ` <a href="https://gg.deals/game/${encodeURIComponent(g.ggSlug)}/" target="_blank" rel="noopener">GG.deals ↗</a>` : '')
     + (rw.slug ? ` <a href="https://rawg.io/games/${encodeURIComponent(rw.slug)}" target="_blank" rel="noopener">RAWG ↗</a>` : '');
-  return `<div class="w info"><b>Informacje</b>${link}<dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>${refresh}</div>`;
+  return `<div class="w info"><b>Informacje</b>${link}<dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v && v.html ? v.html : esc(v)}</dd>`).join('')}</dl>${refresh}</div>`;
 }
 
 
