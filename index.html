@@ -10,19 +10,21 @@
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script>try { document.documentElement.dataset.theme = (JSON.parse(localStorage.getItem('gry-state') || '{}').settings || {}).theme || 'dark'; } catch (e) { document.documentElement.dataset.theme = 'dark'; }</script>
   <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
   <header class="bar">
     <div class="bar-in">
-      <a class="brand" href="#polka"><img src="icons/icon.svg" alt="" width="28" height="28"><span>Półka gier</span></a>
+      <a class="brand" href="#tablica"><img src="icons/icon.svg" alt="" width="28" height="28"><span>półka<i>.</i>gier</span></a>
       <nav class="nav" id="nav" aria-label="Widoki">
-        <a href="#polka" data-v="polka">Półka</a>
+        <a href="#tablica" data-v="tablica">Tablica</a>
+        <a href="#polka" data-v="polka">Kolekcja</a>
         <a href="#listy" data-v="listy">Listy</a>
         <a href="#dziennik" data-v="dziennik">Dziennik</a>
         <a href="#plan" data-v="plan">Plan</a>
-        <a href="#statystyki" data-v="statystyki">Statystyki</a>
+        <a href="#statystyki" data-v="statystyki"><span class="nlg">Statystyki</span><span class="nsh">Staty</span></a>
       </nav>
       <span class="grow"></span>
       <button class="sync" id="syncBtn" title="Synchronizuj teraz"></button>
@@ -34,22 +36,19 @@
   <div id="banner"></div>
 
   <main>
-    <!-- PÓŁKA -->
+    <!-- TABLICA -->
+    <section class="view" id="v-tablica" hidden><div class="band">
+      <div class="yr" id="yrStrip"></div>
+      <div class="btools">
+        <label class="bsearch"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg><input id="bq" type="search" placeholder="Szukaj na tablicy…" aria-label="Szukaj na tablicy"></label>
+        <span class="bpf" id="bPf"></span>
+        <span class="bhint mut">Przeciągnij kartę do innej kolumny, żeby zmienić status</span>
+      </div>
+      <div class="board" id="board"></div>
+    </div></section>
+
+    <!-- KOLEKCJA (PÓŁKA) -->
     <section class="view" id="v-polka">
-      <div class="band now-band" id="nowBand">
-        <div class="head"><h2>Teraz gram</h2></div>
-        <div class="now" id="now"></div>
-      </div>
-
-      <div class="band now-band" id="nextBand" hidden>
-        <div class="head"><h2>Play Next</h2><span class="mut" id="nextInfo" style="font-size:13px"></span></div>
-        <div class="now" id="next"></div>
-      </div>
-
-      <div class="band now-band rot-band" id="rotBand" hidden>
-        <details id="rotDet"><summary><h2 id="rotSum">W rotacji</h2><span class="mut">gry bez końca – rozwiń</span></summary>
-          <div class="now" id="rot"></div></details>
-      </div>
       <div class="band">
         <div class="tabs" id="tabs" role="group" aria-label="Status"></div>
         <div class="thint" id="tHint" hidden></div>

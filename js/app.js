@@ -145,14 +145,14 @@ function checkIncoming() {
 }
 
 /* ---------- nawigacja ---------- */
-const VIEWS = ['polka', 'listy', 'dziennik', 'plan', 'statystyki'];
+const VIEWS = ['tablica', 'polka', 'listy', 'dziennik', 'plan', 'statystyki'];
 let curListId = null;
 const stHidden = new Set();
 try { JSON.parse(localStorage.getItem('gry-sthidden') || '[]').forEach(x => stHidden.add(x)); } catch (_) { }
 function route() {
   checkIncoming();
-  const v = (location.hash || '#polka').slice(1);
-  curView = VIEWS.includes(v) ? v : 'polka';
+  const v = (location.hash || '#tablica').slice(1);
+  curView = VIEWS.includes(v) ? v : 'tablica';
   for (const k of VIEWS) $('v-' + k).hidden = k !== curView;
   document.querySelectorAll('#nav a').forEach(a => a.setAttribute('aria-current', a.dataset.v === curView ? 'page' : 'false'));
   if (curView !== 'polka' && selecting) setSelecting(false);
@@ -164,41 +164,14 @@ function render() {
   else if (curView === 'statystyki') renderStats();
   else if (curView === 'listy') renderLists();
   else if (curView === 'plan') renderPlan();
+  else if (curView === 'tablica') renderBoard();
   else renderShelf();
 }
 
 /* ---------- półka ---------- */
 function renderShelf() {
   const all = Store.list();
-  const now = all.filter(([, g]) => g.status === 'playing').sort((a, b) => (a[1].started || '').localeCompare(b[1].started || ''));
-  const rot = all.filter(([, g]) => g.status === 'ongoing').sort((a, b) => (b[1].lastPlayed || '').localeCompare(a[1].lastPlayed || '') || a[1].title.localeCompare(b[1].title, 'pl'));
-  $('rotBand').hidden = !rot.length;
-  $('rotSum').textContent = `W rotacji (${rot.length})`;
-  $('rot').innerHTML = rot.map(([id, g]) => `<div class="big">
-      <div class="th" data-open="${esc(id)}">${thumb(g)}</div>
-      <div class="in"><b data-open="${esc(id)}">${esc(g.title)}</b>
-      <small>${esc(pfText(g))}${g.lastPlayed ? ' · grane ' + fmt(g.lastPlayed) : ''}${g.hours ? ' · ' + esc(g.hours) + ' h' : ''}</small>
-      <div class="acts"><button class="pri" data-a="today" data-id="${esc(id)}">Zagrałem dziś</button><button data-a="retire" data-id="${esc(id)}">Retire</button></div></div></div>`).join('');
-  $('nowBand').hidden = !now.length;
-  $('now').innerHTML = now.map(([id, g]) => `<div class="big">
-      <div class="th" data-open="${esc(id)}">${thumb(g)}</div>
-      <div class="in"><b data-open="${esc(id)}">${esc(g.title)}</b>
-      <small>${esc(pfText(g))}${g.started ? ' · ' + days(g.started) + ' dni' : ''}${g.hours ? ' · ' + esc(g.hours) + ' h' : ''}${(g.hltb || {}).main ? ' / HLTB ' + esc(g.hltb.main) + ' h' : ''}</small>
-      <div class="acts"><button class="pri" data-a="fin" data-id="${esc(id)}">Completed</button><button data-a="shelve" data-id="${esc(id)}">Shelved</button><button data-a="drop" data-id="${esc(id)}">Abandoned</button></div></div></div>`).join('');
-
   const qn = queue();
-  $('nextBand').hidden = !qn.length;
-  const qh = Math.round(qn.reduce((a, [, g]) => a + ((g.hltb || {}).main || 0), 0));
-  $('nextInfo').textContent = qn.length ? `${qn.length} ${plural(qn.length).replace('grę', 'gra')}${qh ? ' · ok. ' + qh + ' h wg HLTB' : ''}` : '';
-  $('next').innerHTML = qn.map(([id, g], i) => `<div class="big nx">
-      <span class="num">${i + 1}</span>
-      <div class="th" data-open="${esc(id)}">${thumb(g)}</div>
-      <div class="in"><b data-open="${esc(id)}">${esc(g.title)}</b>
-      <small>${esc(pfText(g))}${(g.hltb || {}).main ? ' · HLTB ' + esc(g.hltb.main) + ' h' : ''}${(g.scores || {}).meta ? ' · MC ' + esc(g.scores.meta) : ''}</small>
-      <div class="acts"><button class="pri" data-a="start" data-id="${esc(id)}">Zacznij</button>
-        <button data-a="up" data-id="${esc(id)}" title="Wcześniej" aria-label="Wcześniej" ${i ? '' : 'disabled'}>←</button>
-        <button data-a="down" data-id="${esc(id)}" title="Później" aria-label="Później" ${i < qn.length - 1 ? '' : 'disabled'}>→</button>
-        <button data-a="unq" data-id="${esc(id)}" title="Usuń z kolejki" aria-label="Usuń z kolejki">✕</button></div></div></div>`).join('');
 
   const counts = { all: all.length, next: qn.length }; for (const k in ST) counts[k] = all.filter(([, g]) => g.status === k).length;
   // statusy: klik = pokaż (łączone „lub”), drugi klik = ukryj, trzeci = wyłącz
@@ -455,6 +428,106 @@ function rawgTags(done) {
     $('tgX').textContent = done ? 'Wróć do podobnych' : 'Zamknij';
   };
 }
+
+/* ---------- Tablica statusów ---------- */
+const BCOLS = [
+  { k: 'next', t: 'Play Next', c: 'var(--s-next)', max: 12 },
+  { k: 'playing', t: 'Gram', c: 'var(--s-playing)', max: 20 },
+  { k: 'ongoing', t: 'W rotacji', c: 'var(--s-ongoing)', max: 6 },
+  { k: 'done', t: 'Ukończone', c: 'var(--s-completed)', max: 8 },
+];
+const bPf = new Set();
+const MON1 = 'SLMKMCLSWPLG', MONN = ['styczeń', 'luty', 'marzec', 'kwiecień', 'maj', 'czerwiec', 'lipiec', 'sierpień', 'wrzesień', 'październik', 'listopad', 'grudzień'];
+function renderBoard() {
+  const all = Store.list(), Y = today().slice(0, 4), M = +today().slice(5, 7);
+  const doneY = all.filter(([, g]) => FINISHED.includes(g.status) && (g.finished || '').startsWith(Y)).sort((a, b) => (b[1].finished || '').localeCompare(a[1].finished || ''));
+  const perM = Array(12).fill(0); doneY.forEach(([, g]) => perM[+g.finished.slice(5, 7) - 1]++);
+  const mx = Math.max(1, ...perM), hrs = Math.round(doneY.reduce((a, [, g]) => a + (Number(g.hours) || 0), 0));
+  const rated = doneY.filter(([, g]) => g.rating), avg = rated.length ? (rated.reduce((a, [, g]) => a + Number(g.rating), 0) / rated.length).toFixed(1).replace('.', ',') : '–';
+  const backlog = all.filter(([, g]) => g.status === 'backlog').length;
+  $('yrStrip').innerHTML = `<div><div class="lbl2">Rok ${Y}</div><div class="big1">${doneY.length} <small>${doneY.length === 1 ? 'ukończona' : 'ukończone'}</small></div></div>
+    <div class="kv"><div><span class="lbl2">Godziny</span><b>${hrs} h</b></div><div><span class="lbl2">Backlog</span><b>${backlog}</b></div><div><span class="lbl2">Średnia ocena</span><b>${avg}</b></div></div>
+    <div class="mbar" role="group" aria-label="Ukończone gry w miesiącach ${Y}">${perM.map((n, i) => `<a href="#statystyki" class="${i + 1 === M ? 'cur' : ''} ${n ? 'has' : ''}" title="${MONN[i]}: ${n}"><span style="height:${4 + Math.round(n / mx * 30)}px"></span>${MON1[i]}</a>`).join('')}</div>`;
+  // platformy obecne na tablicy
+  const pfs = [...new Set(all.flatMap(([, g]) => platsOf(g)))].filter(p => PF[p]);
+  $('bPf').innerHTML = pfs.map(p => `<button type="button" data-bpf="${esc(p)}" aria-pressed="${bPf.has(p)}"><i style="color:${col(p)}">●</i>${esc(PF_SHORT[p] || p)}</button>`).join('');
+  const q = norm($('bq').value);
+  const ok = ([, g]) => (!q || norm(g.title).includes(q)) && (!bPf.size || platsOf(g).some(p => bPf.has(p)));
+  const lists = {
+    next: queue().filter(ok),
+    playing: all.filter(([, g]) => g.status === 'playing').filter(ok).sort((a, b) => (a[1].started || '').localeCompare(b[1].started || '')),
+    ongoing: all.filter(([, g]) => g.status === 'ongoing').filter(ok).sort((a, b) => (b[1].lastPlayed || '').localeCompare(a[1].lastPlayed || '') || a[1].title.localeCompare(b[1].title, 'pl')),
+    done: doneY.filter(ok),
+  };
+  const meta = (k, g) => {
+    const h = (g.hltb || {}).main, mc = (g.scores || {}).meta || (g.rawg || {}).metacritic;
+    if (k === 'next') return [pfText(g), h && h + ' h', mc && 'MC ' + mc].filter(Boolean).join(' · ');
+    if (k === 'playing') return [pfText(g), g.hours ? (g.hours + (h ? ' z ' + h : '') + ' h') : h ? 'HLTB ' + h + ' h' : '', g.started && (days(g.started) ? days(g.started) + ' dni' : 'od dziś')].filter(Boolean).join(' · ');
+    if (k === 'ongoing') return [pfText(g), g.hours && g.hours + ' h', g.lastPlayed && 'grane ' + fmt(g.lastPlayed)].filter(Boolean).join(' · ');
+    return [pfText(g), g.rating && '★ ' + g.rating, g.hours && g.hours + ' h', g.finished && fmt(g.finished)].filter(Boolean).join(' · ');
+  };
+  const qa = (k, id) => k === 'next' ? `<button type="button" class="pri" data-a="start" data-id="${esc(id)}">▶ Zacznij</button><button type="button" data-a="unq" data-id="${esc(id)}" aria-label="Usuń z Play Next" title="Usuń z Play Next">✕</button>`
+    : k === 'playing' ? `<button type="button" class="pri" data-a="fin" data-id="${esc(id)}">✓ Ukończona</button><button type="button" data-a="shelve" data-id="${esc(id)}">Odłóż</button>`
+    : k === 'ongoing' ? `<button type="button" data-a="today" data-id="${esc(id)}">Zagrałem dziś</button>` : '';
+  const card = (k, [id, g], i) => {
+    const h = (g.hltb || {}).main, p = k === 'playing' && h && g.hours ? Math.min(100, Math.round(g.hours / h * 100)) : null;
+    return `<article class="bcard" draggable="true" data-bid="${esc(id)}" data-from="${k}" data-open="${esc(id)}" style="--c:${col(g.platform)}" tabindex="0" aria-label="${esc(g.title)}">
+      <div class="bth">${thumb(g)}</div>
+      <div><b>${k === 'next' ? (i + 1) + '. ' : ''}${esc(g.title)}</b><small>${esc(meta(k, g))}</small>${p !== null ? `<div class="pg" role="img" aria-label="${p}% wg HLTB"><i style="width:${p}%"></i></div>` : ''}</div>
+      ${qa(k, id) ? `<div class="qa">${qa(k, id)}</div>` : ''}</article>`;
+  };
+  const more = c => c.k === 'next' ? `<a class="bmore" href="#polka" data-bgo="backlog">Backlog: ${backlog} ${plural(backlog).replace('grę', 'gra')} →</a>`
+    : c.k === 'done' ? `<a class="bmore" href="#dziennik">Dziennik →</a>`
+    : lists[c.k].length > c.max ? `<a class="bmore" href="#polka" data-bgo="${c.k}">Wszystkie ${lists[c.k].length} →</a>` : '';
+  const empty = { next: 'Przeciągnij tu grę albo dodaj ją z Kolekcji przyciskiem Play Next', playing: 'Przeciągnij tu grę, w którą zaczynasz grać', ongoing: 'Gry bez końca: planszówki, sportowe, multiplayer', done: 'Upuść tu grę, którą właśnie skończyłeś' };
+  $('board').innerHTML = BCOLS.map(c => `<section class="bcol" data-col="${c.k}" aria-label="${esc(c.t)}">
+    <h2><span class="sq" style="background:${c.c}"></span>${c.k === 'done' ? c.t + ' ' + Y : c.t}<span class="n">${lists[c.k].length}</span><span class="hn">${c.k === 'next' ? 'kolejka' : c.k === 'ongoing' ? 'bez końca' : c.k === 'done' && doneY[0] ? MONN[+doneY[0][1].finished.slice(5, 7) - 1] : ''}</span></h2>
+    ${lists[c.k].length ? lists[c.k].slice(0, c.max).map((x, i) => card(c.k, x, i)).join('') : `<div class="bempty">${empty[c.k]}</div>`}
+    ${more(c)}</section>`).join('');
+}
+// przeciąganie kart między kolumnami (zmiana statusu) i w obrębie Play Next (kolejność)
+function boardDrop(id, to, beforeId) {
+  const old = Store.get(id); if (!old) return;
+  const g = { ...old }, inQ = !!g.next;
+  const qIds = () => queue().map(([x]) => x);
+  if (to === 'next') {
+    if (g.status === 'playing') g.status = 'backlog';
+    const ids = qIds().filter(x => x !== id), at = beforeId && ids.includes(beforeId) ? ids.indexOf(beforeId) : ids.length;
+    ids.splice(at, 0, id);
+    if (g.status !== old.status) saveGame(id, { ...g, next: at + 1 }, old);
+    renumber(ids); if (!inQ) toast(`„${g.title}” w Play Next`);
+    return;
+  }
+  if (to === 'playing') { if (g.status === 'playing') return; g.status = 'playing'; if (!g.started || ENDED.includes(old.status)) g.started = today(); g.finished = ''; }
+  else if (to === 'ongoing') { if (g.status === 'ongoing') return; g.status = 'ongoing'; if (!g.started) g.started = today(); g.finished = ''; }
+  else if (to === 'done') { if (FINISHED.includes(g.status) && (g.finished || '').startsWith(today().slice(0, 4))) return; g.status = 'completed'; g.finished = today(); if (!g.started) g.started = today(); setTimeout(() => offerMerge(id), 50); }
+  delete g.next;
+  saveGame(id, g, old, to === 'done' ? 'Gratulacje! „' + g.title + '” ukończona' : undefined);
+  if (inQ) { const q = qIds().filter(x => x !== id); if (q.length) renumber(q); }
+}
+(() => {
+  const B = $('board'); let dragId = null;
+  B.addEventListener('dragstart', e => { const c = e.target.closest('.bcard'); if (!c) return; dragId = c.dataset.bid; c.classList.add('drag'); e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', dragId); } catch (_) { } });
+  B.addEventListener('dragend', () => { dragId = null; B.querySelectorAll('.drag,.over,.dropb').forEach(x => x.classList.remove('drag', 'over', 'dropb')); });
+  B.addEventListener('dragover', e => {
+    const col2 = e.target.closest('.bcol'); if (!col2 || !dragId) return;
+    e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+    B.querySelectorAll('.over,.dropb').forEach(x => x.classList.remove('over', 'dropb')); col2.classList.add('over');
+    if (col2.dataset.col === 'next') { const c = e.target.closest('.bcard'); if (c && c.dataset.bid !== dragId) c.classList.add('dropb'); }
+  });
+  B.addEventListener('drop', e => {
+    const col2 = e.target.closest('.bcol'); if (!col2 || !dragId) return;
+    e.preventDefault(); const c = e.target.closest('.bcard'), id = dragId; dragId = null;
+    boardDrop(id, col2.dataset.col, col2.dataset.col === 'next' && c ? c.dataset.bid : null);
+  });
+  B.addEventListener('keydown', e => { const c = e.target.closest('.bcard'); if (c && e.key === 'Enter' && e.target === c) gameForm(c.dataset.bid); });
+  $('bq').addEventListener('input', () => renderBoard());
+  $('v-tablica').addEventListener('click', e => {
+    const p = e.target.closest('[data-bpf]'); if (p) { bPf.has(p.dataset.bpf) ? bPf.delete(p.dataset.bpf) : bPf.add(p.dataset.bpf); renderBoard(); return; }
+    const go = e.target.closest('[data-bgo]'); if (go) { fInc.clear(); fExc.clear(); fInc.add(go.dataset.bgo === 'done' ? 'completed' : go.dataset.bgo); shown = PAGE; }
+  });
+})();
+const applyTheme = t => { document.documentElement.dataset.theme = t || 'dark'; };
 
 /* ---------- Plan grania ---------- */
 const PLAN_W = [['pri', '★ Priorytet w backlogu'], ['score', 'Oceny krytyków i graczy'], ['short', 'Krótkie gry najpierw'], ['age', 'Najdłużej czekające'], ['div', 'Różnorodność gatunków'], ['mix', 'Przeplatanie długich i krótkich']];
@@ -1112,6 +1185,8 @@ function settings() {
        <div class="f"><label class="w">OAuth Client ID<input id="sCid" type="text" value="${esc(S.clientId)}"></label></div>
        <div class="acts" style="margin-top:10px"><button class="pri" id="sIn">Połącz z Google</button></div>`;
   openDlg(`<h2>Ustawienia</h2>
+    <h3>Wygląd</h3>
+    <div class="acts" role="group" aria-label="Motyw">${[['dark', 'Ciemny'], ['light', 'Jasny'], ['auto', 'Jak w systemie']].map(([k, l]) => `<button type="button" data-theme-set="${k}" aria-pressed="${(S.theme || 'dark') === k}">${l}</button>`).join('')}</div>
     <h3>Konto Google</h3>${g}
     <h3>Steam</h3>
     <p class="mut">Adres Twojego Workera Cloudflare i token aplikacji (instrukcja w README). Zapisują się na Dysku, więc wpisujesz je raz.</p>
@@ -1135,6 +1210,7 @@ function settings() {
     <div class="dbtn"><span></span><span><button class="pri" id="sClose">Gotowe</button></span></div>`);
   const saveSteam = () => { let u = $('wUrl').value.trim().replace(/\/+$/, ''); if (u && !/^https?:\/\//i.test(u)) u = 'https://' + u; $('wUrl').value = u; const t = $('wTok').value.trim(); if (u !== sm.workerUrl || t !== sm.token) Store.setSteam({ workerUrl: u, token: t }); };
   $('sClose').onclick = () => { saveSteam(); closeDlg(); };
+  $('dlg').querySelectorAll('[data-theme-set]').forEach(b => b.onclick = () => { Store.setSettings({ theme: b.dataset.themeSet }); applyTheme(b.dataset.themeSet); $('dlg').querySelectorAll('[data-theme-set]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); });
   if ($('ignBtn')) $('ignBtn').onclick = () => { saveSteam(); ignoredDlg(); };
   $('wUrl').onchange = saveSteam; $('wTok').onchange = saveSteam;
   if ($('sCid')) $('sCid').onchange = e => { Store.setSettings({ clientId: e.target.value.trim() }); G.preload(); };
@@ -1764,8 +1840,6 @@ $('jYear').addEventListener('input', render);
 $('sYear').addEventListener('input', () => { sMonth = null; render(); });
 $('fBtn').onclick = () => { const t = document.querySelector('.tools'), o = !t.classList.contains('open'); t.classList.toggle('open', o); $('fBtn').setAttribute('aria-expanded', o); };
 const setView = v => { viewMode = v; try { localStorage.setItem('gry-view', v); } catch (_) { } render(); };
-try { $('rotDet').open = localStorage.getItem('gry-rot') === '1'; } catch (_) { }
-$('rotDet').addEventListener('toggle', () => { try { localStorage.setItem('gry-rot', $('rotDet').open ? '1' : '0'); } catch (_) { } });
 $('advBtn').onclick = () => { const o = $('adv').hidden; $('adv').hidden = !o; $('advBtn').setAttribute('aria-expanded', o); };
 $('adv').addEventListener('click', e => {
   const h = e.target.closest('[data-hq]'), m = e.target.closest('[data-mq]');
