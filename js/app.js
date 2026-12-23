@@ -440,9 +440,9 @@ function rawgTags(done) {
 
 /* ---------- Tablica statusów ---------- */
 const BCOLS = [
-  { k: 'next', t: 'Play Next', c: 'var(--s-next)', max: 12 },
   { k: 'playing', t: 'Gram', c: 'var(--s-playing)', max: 20 },
-  { k: 'ongoing', t: 'W rotacji', c: 'var(--s-ongoing)', max: 6 },
+  { k: 'next', t: 'Play Next', c: 'var(--s-next)', max: 12 },
+  { k: 'prio', t: 'Priorytet w backlogu', c: 'var(--s-maxed)', max: 8 },
   { k: 'done', t: 'Ukończone', c: 'var(--s-completed)', max: 8 },
 ];
 const bPf = new Set();
@@ -465,19 +465,19 @@ function renderBoard() {
   const lists = {
     next: queue().filter(ok),
     playing: all.filter(([, g]) => g.status === 'playing').filter(ok).sort((a, b) => (a[1].started || '').localeCompare(b[1].started || '')),
-    ongoing: all.filter(([, g]) => g.status === 'ongoing').filter(ok).sort((a, b) => (b[1].lastPlayed || '').localeCompare(a[1].lastPlayed || '') || a[1].title.localeCompare(b[1].title, 'pl')),
+    prio: all.filter(([, g]) => g.status === 'backlog' && g.priority && !g.next).filter(ok).sort((a, b) => (qualOf(b[1]) || 0) - (qualOf(a[1]) || 0) || a[1].title.localeCompare(b[1].title, 'pl')),
     done: doneY.filter(ok),
   };
   const meta = (k, g) => {
     const h = (g.hltb || {}).main, mc = (g.scores || {}).meta || (g.rawg || {}).metacritic;
     if (k === 'next') return [pfText(g), h && h + ' h', mc && 'MC ' + mc].filter(Boolean).join(' · ');
     if (k === 'playing') return [pfText(g), g.hours ? (g.hours + (h ? ' z ' + h : '') + ' h') : h ? 'HLTB ' + h + ' h' : '', g.started && (days(g.started) ? days(g.started) + ' dni' : 'od dziś')].filter(Boolean).join(' · ');
-    if (k === 'ongoing') return [pfText(g), g.hours && g.hours + ' h', g.lastPlayed && 'grane ' + fmt(g.lastPlayed)].filter(Boolean).join(' · ');
+    if (k === 'prio') return [pfText(g), h && h + ' h', mc && 'MC ' + mc].filter(Boolean).join(' · ');
     return [pfText(g), g.rating && '★ ' + g.rating, g.hours && g.hours + ' h', g.finished && fmt(g.finished)].filter(Boolean).join(' · ');
   };
   const qa = (k, id) => k === 'next' ? `<button type="button" class="pri" data-a="start" data-id="${esc(id)}">▶ Zacznij</button><button type="button" data-a="unq" data-id="${esc(id)}" aria-label="Usuń z Play Next" title="Usuń z Play Next">✕</button>`
     : k === 'playing' ? `<button type="button" class="pri" data-a="fin" data-id="${esc(id)}">✓ Ukończona</button><button type="button" data-a="shelve" data-id="${esc(id)}">Odłóż</button>`
-    : k === 'ongoing' ? `<button type="button" data-a="today" data-id="${esc(id)}">Zagrałem dziś</button>` : '';
+    : k === 'prio' ? `<button type="button" data-bnext="${esc(id)}">+ Play Next</button><button type="button" data-bunpri="${esc(id)}" title="Usuń priorytet">☆ Bez priorytetu</button>` : '';
   const card = (k, [id, g], i) => {
     const h = (g.hltb || {}).main, p = k === 'playing' && h && g.hours ? Math.min(100, Math.round(g.hours / h * 100)) : null;
     return `<article class="bcard" draggable="true" data-bid="${esc(id)}" data-from="${k}" data-open="${esc(id)}" style="--c:${col(g.platform)}" tabindex="0" aria-label="${esc(g.title)}">
@@ -485,12 +485,12 @@ function renderBoard() {
       <div><b>${k === 'next' ? (i + 1) + '. ' : ''}${esc(g.title)}</b><small>${esc(meta(k, g))}</small>${p !== null ? `<div class="pg" role="img" aria-label="${p}% wg HLTB"><i style="width:${p}%"></i></div>` : ''}</div>
       ${qa(k, id) ? `<div class="qa">${qa(k, id)}</div>` : ''}</article>`;
   };
-  const more = c => c.k === 'next' ? `<a class="bmore" href="#polka" data-bgo="backlog">Backlog: ${backlog} ${plural(backlog).replace('grę', 'gra')} →</a>`
+  const more = c => c.k === 'next' ? '' : c.k === 'prio' && lists.prio.length <= c.max ? `<a class="bmore" href="#polka" data-bgo="backlog">Backlog: ${backlog} ${plural(backlog).replace('grę', 'gra')} →</a>`
     : c.k === 'done' ? `<a class="bmore" href="#dziennik">Dziennik →</a>`
     : lists[c.k].length > c.max ? `<a class="bmore" href="#polka" data-bgo="${c.k}">Wszystkie ${lists[c.k].length} →</a>` : '';
-  const empty = { next: 'Przeciągnij tu grę albo dodaj ją z Kolekcji przyciskiem Play Next', playing: 'Przeciągnij tu grę, w którą zaczynasz grać', ongoing: 'Gry bez końca: planszówki, sportowe, multiplayer', done: 'Upuść tu grę, którą właśnie skończyłeś' };
+  const empty = { next: 'Przeciągnij tu grę albo dodaj ją z Kolekcji przyciskiem Play Next', playing: 'Przeciągnij tu grę, w którą zaczynasz grać', prio: 'Upuść tu grę, żeby oznaczyć ją ★ priorytetem w backlogu', done: 'Upuść tu grę, którą właśnie skończyłeś' };
   $('board').innerHTML = BCOLS.map(c => `<section class="bcol" data-col="${c.k}" aria-label="${esc(c.t)}">
-    <h2><span class="sq" style="background:${c.c}"></span>${c.k === 'done' ? c.t + ' ' + Y : c.t}<span class="n">${lists[c.k].length}</span><span class="hn">${c.k === 'next' ? 'kolejka' : c.k === 'ongoing' ? 'bez końca' : c.k === 'done' && doneY[0] ? MONN[+doneY[0][1].finished.slice(5, 7) - 1] : ''}</span></h2>
+    <h2><span class="sq" style="background:${c.c}"></span>${c.k === 'done' ? c.t + ' ' + Y : c.t}<span class="n">${lists[c.k].length}</span><span class="hn">${c.k === 'next' ? 'kolejka' : c.k === 'done' && doneY[0] ? MONN[+doneY[0][1].finished.slice(5, 7) - 1] : ''}</span></h2>
     ${lists[c.k].length ? lists[c.k].slice(0, c.max).map((x, i) => card(c.k, x, i)).join('') : `<div class="bempty">${empty[c.k]}</div>`}
     ${more(c)}</section>`).join('');
 }
@@ -508,7 +508,7 @@ function boardDrop(id, to, beforeId) {
     return;
   }
   if (to === 'playing') { if (g.status === 'playing') return; g.status = 'playing'; if (!g.started || ENDED.includes(old.status)) g.started = today(); g.finished = ''; }
-  else if (to === 'ongoing') { if (g.status === 'ongoing') return; g.status = 'ongoing'; if (!g.started) g.started = today(); g.finished = ''; }
+  else if (to === 'prio') { if (g.status === 'backlog' && g.priority && !inQ) return; g.priority = true; if (g.status !== 'backlog') { g.status = 'backlog'; g.finished = ''; } if (!inQ) { Store.put(id, g); toast(`„${g.title}”: ★ priorytet w backlogu`, () => Store.put(id, old)); return; } }
   else if (to === 'done') { if (FINISHED.includes(g.status) && (g.finished || '').startsWith(today().slice(0, 4))) return; g.status = 'completed'; g.finished = today(); if (!g.started) g.started = today(); setTimeout(() => offerMerge(id), 50); }
   delete g.next;
   saveGame(id, g, old, to === 'done' ? 'Gratulacje! „' + g.title + '” ukończona' : undefined);
@@ -533,6 +533,8 @@ function boardDrop(id, to, beforeId) {
   $('bq').addEventListener('input', () => renderBoard());
   $('v-tablica').addEventListener('click', e => {
     const p = e.target.closest('[data-bpf]'); if (p) { bPf.has(p.dataset.bpf) ? bPf.delete(p.dataset.bpf) : bPf.add(p.dataset.bpf); renderBoard(); return; }
+    const an = e.target.closest('[data-bnext]'); if (an) { e.stopPropagation(); addNext([an.dataset.bnext]); return; }
+    const up = e.target.closest('[data-bunpri]'); if (up) { e.stopPropagation(); const id = up.dataset.bunpri, o = Store.get(id); Store.put(id, { ...o, priority: false }); toast(`„${o.title}”: bez priorytetu`, () => Store.put(id, o)); return; }
     const go = e.target.closest('[data-bgo]'); if (go) { fInc.clear(); fExc.clear(); fInc.add(go.dataset.bgo === 'done' ? 'completed' : go.dataset.bgo); shown = PAGE; }
   });
 })();
