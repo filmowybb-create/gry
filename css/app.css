@@ -270,8 +270,6 @@ body.selmode main{padding-bottom:90px}
   #fBtn{display:inline-flex;align-items:center}
   .tools input{flex:1 1 100%}
   .grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
-  .tools select{display:none}
-  .tools.open select{display:block;flex:1 1 100%}
   .selbar{left:0;right:0;transform:none;max-width:none;bottom:calc(58px + env(safe-area-inset-bottom));border-radius:14px 14px 0 0;padding:8px;gap:6px}
   .selbar button,.selbar select{min-height:36px;font-size:13px;padding:0 10px}
   .selbar .l{display:none}.selbar .s{display:inline}
@@ -463,3 +461,41 @@ button.why{border:0;min-height:0;font-weight:500;cursor:pointer;font-size:12px;p
 @media(max-width:1100px){.board{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:640px){.board{grid-template-columns:1fr}.bhint{display:none}.yr{gap:12px;padding:14px 16px}.yr .kv{gap:14px;flex-wrap:nowrap;width:100%;justify-content:space-between}.yr .kv b{font-size:17px}.yr .kv .lbl2{font-size:12px}.yr .mbar{margin-left:0;width:100%;justify-content:space-between;height:52px}.yr .big1{font-size:34px}.bsearch{flex:1 1 100%}}
 .acts button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+
+/* ---------- Kolekcja: filtry w panelu bocznym ---------- */
+.kol{display:grid;grid-template-columns:270px minmax(0,1fr);gap:22px;align-items:start}
+.kside{position:sticky;top:72px;max-height:calc(100dvh - 90px);overflow-y:auto;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:16px;scrollbar-width:thin}
+.kside .ks{display:flex;flex-direction:column;gap:8px}
+.kside .kh{font:600 11.5px Inter,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--mut)}
+.kside .kn{margin:0;font-size:12px;color:var(--mut)}
+.kside select{width:100%;min-height:38px}
+.kside .tabs{flex-direction:column;gap:2px;overflow:visible;margin:0;padding:0}
+.kside .tabs button{display:flex;justify-content:space-between;align-items:center;border-radius:10px;width:100%;min-height:34px;padding:0 10px;text-align:left}
+.kside .tabs button .n{margin-left:auto}
+.kside .adv{margin:0;padding:0;border:0;border-radius:0;background:transparent;display:flex;flex-direction:column;gap:14px;border-top:1px solid var(--line);padding-top:14px}
+.kside .adv .ar{flex-direction:column;align-items:stretch;gap:6px}
+.kside .adv .al{min-width:0;font:600 11.5px Inter,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--mut)}
+.kside .adv .al:empty{display:none}
+.kside .adv .al[style]{margin-left:0!important}
+.kside .adv .rng input{width:80px}
+.kside #tagIn{width:100%}
+.kside .ck{font-size:13px}
+.kmain{min-width:0}
+.kmain .tools{margin-bottom:10px}
+.kchips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 6px}
+.kchips:empty{display:none}
+.kchips button{min-height:30px;border-radius:99px;font-size:13px;font-weight:500;padding:0 11px;background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.kchips button.clr{background:transparent;color:var(--acc);border-color:transparent;font-weight:600}
+@media(max-width:900px){
+  .kol{grid-template-columns:1fr}
+  .kside{display:none}
+  .kol.open .kside{display:flex;position:fixed;inset:0 0 calc(58px + env(safe-area-inset-bottom)) 0;z-index:7;max-height:none;border-radius:0;border:0;padding:16px 16px 0;padding-top:calc(16px + env(safe-area-inset-top))}
+  .ktop{display:flex!important}
+  .kdone{display:block!important}
+  body.kopen{overflow:hidden}
+  #fBtn{display:inline-flex;align-items:center}
+}
+
+.ktop{display:none;justify-content:space-between;align-items:center}.ktop h2{font-size:20px}
+.kdone{display:none;position:sticky;bottom:0;margin-top:auto;padding:12px 0 14px;background:var(--panel)}.kdone button{width:100%;min-height:46px}
+@media(min-width:641px) and (max-width:900px){.kol.open .kside{inset:0}}

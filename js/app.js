@@ -156,6 +156,7 @@ function route() {
   for (const k of VIEWS) $('v-' + k).hidden = k !== curView;
   document.querySelectorAll('#nav a').forEach(a => a.setAttribute('aria-current', a.dataset.v === curView ? 'page' : 'false'));
   if (curView !== 'polka' && selecting) setSelecting(false);
+  if (curView !== 'polka') { $('kol').classList.remove('open'); document.body.classList.remove('kopen'); }
   render();
 }
 window.addEventListener('hashchange', () => { route(); window.scrollTo(0, 0); });
@@ -181,7 +182,7 @@ function renderShelf() {
     const st = k === 'all' ? (noF ? 'on' : '') : fInc.has(k) ? 'on' : fExc.has(k) ? 'ex' : '';
     return `<button aria-pressed="${st === 'on'}" class="${st === 'ex' ? 'ex' : ''}" data-f="${k}" title="${k === 'all' ? 'Wyczyść filtr statusu' : 'Klik: pokaż · drugi klik: ukryj · trzeci: wyłącz'}">${st === 'ex' ? '− ' : ''}${l}<span class="n">${counts[k]}</span></button>`;
   }).join('');
-  $('tHint').hidden = noF;
+  $('tHint').hidden = true;
   $('tHint').innerHTML = noF ? '' : [fInc.size ? `Pokazuję: <b>${[...fInc].map(k => esc(fName[k])).join(' + ')}</b>` : 'Pokazuję: <b>wszystkie</b>', fExc.size ? `bez: <b>${[...fExc].map(k => esc(fName[k])).join(', ')}</b>` : ''].filter(Boolean).join(' · ') + ' <span class="mut">— kliknij status ponownie, by go ukryć lub wyłączyć</span>';
   const hasF = (g, k) => k === 'next' ? !!g.next : g.status === k;
   const stOk = g => (!fInc.size || [...fInc].some(k => hasF(g, k))) && ![...fExc].some(k => hasF(g, k));
@@ -234,6 +235,14 @@ function renderShelf() {
   curDesc = [fInc.size ? [...fInc].map(k => nameOf[k]).join(' + ') : '', fExc.size ? 'bez ' + [...fExc].map(k => nameOf[k]).join(', ') : '', pf, sf, gf, ff, $('q').value.trim() && '„' + $('q').value.trim() + '”', fTags.size ? 'tagi: ' + [...fTags].map(pretty).join(' + ') : '', nAdv - (fTags.size ? 1 : 0) > 0 ? 'filtry zaawansowane: ' + (nAdv - (fTags.size ? 1 : 0)) : ''].filter(Boolean).join(' · ');
   const nf = [pf, sf, gf, ff].filter(Boolean).length + nAdv + (so !== DEFAULT_SORT ? 1 : 0);
   $('fBtn').textContent = nf ? `Filtry (${nf})` : 'Filtry';
+  $('kDone').textContent = `Pokaż ${list.length} ${plural(list.length).replace('grę', 'grę')}`;
+  // aktywne filtry jako chipy z ✕ nad listą
+  const SN = { next: 'Play Next', ...ST }, chip = (k, l) => `<button type="button" data-kc="${esc(k)}" title="Usuń ten filtr">${esc(l)} ✕</button>`;
+  const ch = [...[...fInc].map(k => chip('inc:' + k, SN[k])), ...[...fExc].map(k => chip('exc:' + k, 'bez ' + SN[k])),
+    pf && chip('sel:pf', pf), sf && chip('sel:sf', sf), gf && chip('sel:genre', gf), ff && chip('sel:fmt', ff), $('q').value.trim() && chip('q', '„' + $('q').value.trim() + '”'),
+    (hMin != null || hMax != null) && chip('h', `HLTB ${hMin ?? 0}–${hMax ?? '∞'} h`), mcMin != null && chip('mc', `krytycy ${mcMin}+`), myMin != null && chip('my', `moja ocena ${myMin}+`),
+    played && chip('pl', played === '1' ? 'już grane' : 'jeszcze nie grane'), ...[...fTags].map(t => chip('tag:' + t, '#' + pretty(t)))].filter(Boolean);
+  $('kChips').innerHTML = ch.length ? ch.join('') + (ch.length > 1 ? '<button type="button" class="clr" data-kc="all">Wyczyść wszystko</button>' : '') : '';
   $('count').textContent = list.length === all.length ? `${all.length} ${plural(all.length).replace('grę', 'gra')} na półce` : `${list.length} z ${all.length}`;
   $('vGrid').setAttribute('aria-pressed', viewMode === 'grid'); $('vList').setAttribute('aria-pressed', viewMode === 'list');
   $('grid').className = (viewMode === 'list' ? 'list' : 'grid') + (selecting ? ' selecting' : '');
@@ -716,13 +725,22 @@ function exportDlg() {
   };
 }
 $('expBtn').onclick = exportDlg;
+$('kChips').addEventListener('click', e => {
+  const b = e.target.closest('[data-kc]'); if (!b) return;
+  const [k, v] = [b.dataset.kc.split(':')[0], b.dataset.kc.slice(b.dataset.kc.indexOf(':') + 1)];
+  const clr = id => { $(id).value = ''; };
+  if (k === 'all') { fInc.clear(); fExc.clear(); fTags.clear(); ['pf', 'sf', 'genre', 'fmt', 'q', 'hMin', 'hMax', 'mcMin', 'myMin', 'played', 'tagIn'].forEach(clr); }
+  else if (k === 'inc') fInc.delete(v); else if (k === 'exc') fExc.delete(v); else if (k === 'tag') fTags.delete(v);
+  else if (k === 'sel') clr(v); else if (k === 'q') clr('q'); else if (k === 'h') { clr('hMin'); clr('hMax'); } else if (k === 'mc') clr('mcMin'); else if (k === 'my') clr('myMin'); else if (k === 'pl') clr('played');
+  shown = PAGE; render();
+});
 // klik w tag (edycja gry, podobne gry) → półka przefiltrowana po tym tagu
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-ftag]'); if (!b) return;
   e.preventDefault(); e.stopPropagation();
   fTags.clear(); fTags.add(b.dataset.ftag); closeDlg();
   if (location.hash && location.hash !== '#polka') location.hash = '#polka';
-  $('adv').hidden = false; $('advBtn').setAttribute('aria-expanded', 'true'); shown = PAGE; render();
+  shown = PAGE; render();
   toast('Półka: gry z tagiem „' + pretty(b.dataset.ftag) + '”');
 }, true);
 const addTagF = v => { const t = String(v || '').trim().toLowerCase().replace(/\s+/g, '-'); if (!t) return; fTags.add(t); $('tagIn').value = ''; shown = PAGE; render(); };
@@ -1838,9 +1856,11 @@ document.body.addEventListener('keydown', e => {
 ['q', 'pf', 'sf', 'sort', 'genre', 'fmt', 'hMin', 'hMax', 'mcMin', 'myMin', 'played', 'needData'].forEach(i => $(i).addEventListener('input', () => { shown = PAGE; render(); }));
 $('jYear').addEventListener('input', render);
 $('sYear').addEventListener('input', () => { sMonth = null; render(); });
-$('fBtn').onclick = () => { const t = document.querySelector('.tools'), o = !t.classList.contains('open'); t.classList.toggle('open', o); $('fBtn').setAttribute('aria-expanded', o); };
+const kOpen = o => { $('kol').classList.toggle('open', o); document.body.classList.toggle('kopen', o); $('fBtn').setAttribute('aria-expanded', o); if (o) $('kside').scrollTop = 0; else window.scrollTo(0, 0); };
+$('fBtn').onclick = () => kOpen(!$('kol').classList.contains('open'));
+$('kClose').onclick = () => kOpen(false); $('kDone').onclick = () => kOpen(false);
 const setView = v => { viewMode = v; try { localStorage.setItem('gry-view', v); } catch (_) { } render(); };
-$('advBtn').onclick = () => { const o = $('adv').hidden; $('adv').hidden = !o; $('advBtn').setAttribute('aria-expanded', o); };
+
 $('adv').addEventListener('click', e => {
   const h = e.target.closest('[data-hq]'), m = e.target.closest('[data-mq]');
   if (h) { const [a, z] = h.dataset.hq.split('-'); const on = h.getAttribute('aria-pressed') === 'true'; $('hMin').value = on || a === '0' ? '' : a; $('hMax').value = on ? '' : z; }
