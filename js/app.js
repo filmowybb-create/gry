@@ -174,17 +174,18 @@ function renderShelf() {
   const all = Store.list();
   const qn = queue();
 
-  const counts = { all: all.length, next: qn.length }; for (const k in ST) counts[k] = all.filter(([, g]) => g.status === k).length;
+  const isPrio = g => g.status === 'backlog' && !!g.priority;
+  const counts = { all: all.length, next: qn.length, prio: all.filter(([, g]) => isPrio(g)).length }; for (const k in ST) counts[k] = all.filter(([, g]) => g.status === k).length;
   // statusy: klik = pokaż (łączone „lub”), drugi klik = ukryj, trzeci = wyłącz
-  const fName = { all: 'Wszystkie', next: 'Play Next', ...ST };
+  const fName = { all: 'Wszystkie', next: 'Play Next', prio: '★ Priorytet', ...ST };
   const noF = !fInc.size && !fExc.size;
-  $('tabs').innerHTML = [['all', 'Wszystkie'], ['next', 'Play Next'], ...Object.entries(ST)].map(([k, l]) => {
+  $('tabs').innerHTML = [['all', 'Wszystkie'], ['next', 'Play Next'], ['prio', '★ Priorytet w backlogu'], ...Object.entries(ST)].map(([k, l]) => {
     const st = k === 'all' ? (noF ? 'on' : '') : fInc.has(k) ? 'on' : fExc.has(k) ? 'ex' : '';
     return `<button aria-pressed="${st === 'on'}" class="${st === 'ex' ? 'ex' : ''}" data-f="${k}" title="${k === 'all' ? 'Wyczyść filtr statusu' : 'Klik: pokaż · drugi klik: ukryj · trzeci: wyłącz'}">${st === 'ex' ? '− ' : ''}${l}<span class="n">${counts[k]}</span></button>`;
   }).join('');
   $('tHint').hidden = true;
   $('tHint').innerHTML = noF ? '' : [fInc.size ? `Pokazuję: <b>${[...fInc].map(k => esc(fName[k])).join(' + ')}</b>` : 'Pokazuję: <b>wszystkie</b>', fExc.size ? `bez: <b>${[...fExc].map(k => esc(fName[k])).join(', ')}</b>` : ''].filter(Boolean).join(' · ') + ' <span class="mut">— kliknij status ponownie, by go ukryć lub wyłączyć</span>';
-  const hasF = (g, k) => k === 'next' ? !!g.next : g.status === k;
+  const hasF = (g, k) => k === 'next' ? !!g.next : k === 'prio' ? isPrio(g) : g.status === k;
   const stOk = g => (!fInc.size || [...fInc].some(k => hasF(g, k))) && ![...fExc].some(k => hasF(g, k));
 
   const q = norm($('q').value), pf = $('pf').value, sf = $('sf').value, so = $('sort').value, gf = $('genre').value, ff = $('fmt').value;
@@ -231,14 +232,14 @@ function renderShelf() {
   }[so];
   list.sort((a, b) => fInc.size === 1 && fInc.has('next') && !fExc.size ? a[1].next - b[1].next : by(a[1], b[1]));
   curList = list.map(([id]) => id);
-  const nameOf = { next: 'Play Next', ...ST };
+  const nameOf = { next: 'Play Next', prio: '★ Priorytet', ...ST };
   curDesc = [fInc.size ? [...fInc].map(k => nameOf[k]).join(' + ') : '', fExc.size ? 'bez ' + [...fExc].map(k => nameOf[k]).join(', ') : '', pf, sf, gf, ff, $('q').value.trim() && '„' + $('q').value.trim() + '”', fTags.size ? 'tagi: ' + [...fTags].map(pretty).join(' + ') : '', nAdv - (fTags.size ? 1 : 0) > 0 ? 'filtry zaawansowane: ' + (nAdv - (fTags.size ? 1 : 0)) : ''].filter(Boolean).join(' · ');
   const nf = [pf, sf, gf, ff].filter(Boolean).length + nAdv + (so !== DEFAULT_SORT ? 1 : 0);
   $('fBtn').textContent = nf ? `Filtry (${nf})` : 'Filtry';
   $('kDone').textContent = `Pokaż ${list.length} ${plural(list.length).replace('grę', 'grę')}`;
   // aktywne filtry jako chipy z ✕ nad listą
-  const SN = { next: 'Play Next', ...ST }, chip = (k, l) => `<button type="button" data-kc="${esc(k)}" title="Usuń ten filtr">${esc(l)} ✕</button>`;
-  const ch = [...[...fInc].map(k => chip('inc:' + k, SN[k])), ...[...fExc].map(k => chip('exc:' + k, 'bez ' + SN[k])),
+  const SN = { next: 'Play Next', prio: '★ Priorytet w backlogu', ...ST }, chip = (k, l) => `<button type="button" data-kc="${esc(k)}" title="Usuń ten filtr">${esc(l)} ✕</button>`;
+  const ch = [...[...fInc].map(k => chip('inc:' + k, SN[k] || k)), ...[...fExc].map(k => chip('exc:' + k, 'bez ' + SN[k])),
     pf && chip('sel:pf', pf), sf && chip('sel:sf', sf), gf && chip('sel:genre', gf), ff && chip('sel:fmt', ff), $('q').value.trim() && chip('q', '„' + $('q').value.trim() + '”'),
     (hMin != null || hMax != null) && chip('h', `HLTB ${hMin ?? 0}–${hMax ?? '∞'} h`), mcMin != null && chip('mc', `krytycy ${mcMin}+`), myMin != null && chip('my', `moja ocena ${myMin}+`),
     played && chip('pl', played === '1' ? 'już grane' : 'jeszcze nie grane'), ...[...fTags].map(t => chip('tag:' + t, '#' + pretty(t)))].filter(Boolean);
