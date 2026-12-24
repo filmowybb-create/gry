@@ -40,6 +40,8 @@ const thumb = g => `<span class="ph">${esc(initials(g.title))}</span>${cover(g)}
 const relOf = g => (g.rawg || {}).released || '';
 const genresOf = g => ((g.rawg || {}).genres || []);
 // ocena krytyków: Metascore, potem OpenCritic, potem Metacritic z RAWG
+// data ostatniej zmiany na obecny status: wpis z dziennika, a bez niego data zakończenia / rozpoczęcia
+const statusDate = g => { const l = (g.log || []).filter(x => x && x.s === g.status && x.d).map(x => x.d).sort().pop(); return l || (ENDED.includes(g.status) ? g.finished : (g.status === 'playing' || g.status === 'ongoing') ? g.started : '') || ''; };
 const criticOf = g => { const s = g.scores || {}, r = g.rawg || {}; return s.meta ? { v: +s.meta, l: 'MC ' + s.meta } : s.oc ? { v: +s.oc, l: 'OC ' + s.oc } : r.metacritic ? { v: +r.metacritic, l: 'MC ' + r.metacritic } : { v: null, l: '' }; };
 const gTags = g => ((g.rawg || {}).tags || []);
 // tagi RAWG bez ogólników (osiągnięcia, kontroler itp.) – do szukania podobnych gier
@@ -257,7 +259,7 @@ function renderShelf() {
       const sc = g.scores || {}, h = g.hltb || {};
       return `<div class="row${selected.has(id) ? ' sel' : ''}" tabindex="0" data-open="${esc(id)}" style="--c:${col(g.platform)}">
         ${selecting ? '<span class="tick"></span>' : ''}<div class="cv">${thumb(g)}</div>
-        <b>${g.next ? `<span class="qb" title="Play Next">▶${g.next}</span> ` : ''}${g.priority ? '<span class="star">★</span> ' : ''}${esc(g.title)}</b>${stLabel(g.status)}
+        <b>${g.next ? `<span class="qb" title="Play Next">▶${g.next}</span> ` : ''}${g.priority ? '<span class="star">★</span> ' : ''}${esc(g.title)}</b><span class="sty">${stLabel(g.status)}${statusDate(g) ? `<span class="yr2" title="Status od ${esc(fmt(statusDate(g)))}">${esc(statusDate(g).slice(0, 4))}</span>` : ''}</span>
         <span class="m hide-s">${esc(pfText(g))}${storesOf(g).length ? ' · ' + esc(storesOf(g).join(', ')) : ''}</span>
         <span class="m num hide-s" title="Czas gry">${g.hours ? esc(g.hours) + ' h' : ''}</span>
         <span class="m num hide-s" title="HowLongToBeat">${h.main ? 'HLTB ' + esc(h.main) : ''}</span>

@@ -501,3 +501,5 @@ button.why{border:0;min-height:0;font-weight:500;cursor:pointer;font-size:12px;p
 .ktop{display:none;justify-content:space-between;align-items:center}.ktop h2{font-size:20px}
 .kdone{display:none;position:sticky;bottom:0;margin-top:auto;padding:12px 0 14px;background:var(--panel)}.kdone button{width:100%;min-height:46px}
 @media(min-width:641px) and (max-width:900px){.kol.open .kside{inset:0}}
+
+.sty{display:inline-flex;align-items:center;gap:8px;white-space:nowrap}.sty .yr2{color:var(--mut);font-size:13px;font-variant-numeric:tabular-nums}
