@@ -72,6 +72,8 @@
             <span class="rng"><input id="myMin" type="number" min="1" max="10" step="1" inputmode="numeric" placeholder="1–10"></span>
             <span class="al" style="margin-left:12px">Mój czas gry</span>
             <select id="played" aria-label="Mój czas gry"><option value="">dowolny</option><option value="0">jeszcze nie grane</option><option value="1">już grane</option></select></div>
+          <div class="ar"><span class="al">Ostatnio grane</span>
+            <select id="lastP" aria-label="Ostatnio grane"><option value="">kiedykolwiek</option><option value="7">w ostatnim tygodniu</option><option value="30">w ostatnim miesiącu</option><option value="90">w ostatnich 3 miesiącach</option><option value="365">w ostatnim roku</option><option value="old">ponad rok temu</option><option value="none">brak daty</option></select></div>
           <div class="ar"><span class="al">Tagi (RAWG)</span>
             <input id="tagIn" type="text" list="tagList" autocomplete="off" placeholder="wpisz tag, np. roguelike" aria-label="Dodaj tag">
             <datalist id="tagList"></datalist>

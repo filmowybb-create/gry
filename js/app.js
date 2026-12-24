@@ -190,15 +190,17 @@ function renderShelf() {
 
   const q = norm($('q').value), pf = $('pf').value, sf = $('sf').value, so = $('sort').value, gf = $('genre').value, ff = $('fmt').value;
   const num = id => { const v = $(id).value.trim(); return v === '' ? null : Number(v); };
-  const hMin = num('hMin'), hMax = num('hMax'), mcMin = num('mcMin'), myMin = num('myMin'), played = $('played').value, need = $('needData').checked;
+  const hMin = num('hMin'), hMax = num('hMax'), mcMin = num('mcMin'), myMin = num('myMin'), played = $('played').value, lastP = $('lastP').value, need = $('needData').checked;
+  const lpDays = g => g.lastPlayed ? (Date.now() - Date.parse(g.lastPlayed)) / 864e5 : null;
   const critic = g => (g.scores || {}).meta || (g.scores || {}).oc || null;
   // gry bez danych przechodzą przez filtr zakresu, chyba że zaznaczono „Ukryj gry bez danych”
   const inRange = (v, lo, hi) => v == null ? !need : (lo == null || v >= lo) && (hi == null || v <= hi);
   const advOk = g => (hMin == null && hMax == null || inRange((g.hltb || {}).main ?? null, hMin, hMax))
     && (mcMin == null || inRange(critic(g), mcMin, null))
     && (myMin == null || inRange(Number(g.rating) || null, myMin, null))
-    && (!played || (played === '0' ? !(g.hours > 0) : g.hours > 0));
-  const nAdv = [hMin != null || hMax != null, mcMin != null, myMin != null, !!played, fTags.size > 0].filter(Boolean).length;
+    && (!played || (played === '0' ? !(g.hours > 0) : g.hours > 0))
+    && (!lastP || (lastP === 'none' ? !g.lastPlayed : lastP === 'old' ? lpDays(g) > 365 : lpDays(g) != null && lpDays(g) <= +lastP));
+  const nAdv = [hMin != null || hMax != null, mcMin != null, myMin != null, !!played, !!lastP, fTags.size > 0].filter(Boolean).length;
   // tagi: lista do podpowiedzi, najczęstsze jako szybkie przyciski, wybrane jako chipy (gra musi mieć wszystkie)
   const tc = {}; all.forEach(([, g]) => gTags(g).forEach(t => tc[t] = (tc[t] || 0) + 1));
   const tagsSorted = Object.entries(tc).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
@@ -242,7 +244,7 @@ function renderShelf() {
   const ch = [...[...fInc].map(k => chip('inc:' + k, SN[k] || k)), ...[...fExc].map(k => chip('exc:' + k, 'bez ' + SN[k])),
     pf && chip('sel:pf', pf), sf && chip('sel:sf', sf), gf && chip('sel:genre', gf), ff && chip('sel:fmt', ff), $('q').value.trim() && chip('q', '„' + $('q').value.trim() + '”'),
     (hMin != null || hMax != null) && chip('h', `HLTB ${hMin ?? 0}–${hMax ?? '∞'} h`), mcMin != null && chip('mc', `krytycy ${mcMin}+`), myMin != null && chip('my', `moja ocena ${myMin}+`),
-    played && chip('pl', played === '1' ? 'już grane' : 'jeszcze nie grane'), ...[...fTags].map(t => chip('tag:' + t, '#' + pretty(t)))].filter(Boolean);
+    played && chip('pl', played === '1' ? 'już grane' : 'jeszcze nie grane'), lastP && chip('lp', lastP === 'none' ? 'bez daty ostatniej gry' : 'grane ' + $('lastP').selectedOptions[0].text), ...[...fTags].map(t => chip('tag:' + t, '#' + pretty(t)))].filter(Boolean);
   $('kChips').innerHTML = ch.length ? ch.join('') + (ch.length > 1 ? '<button type="button" class="clr" data-kc="all">Wyczyść wszystko</button>' : '') : '';
   $('count').textContent = list.length === all.length ? `${all.length} ${plural(all.length).replace('grę', 'gra')} na półce` : `${list.length} z ${all.length}`;
   $('vGrid').setAttribute('aria-pressed', viewMode === 'grid'); $('vList').setAttribute('aria-pressed', viewMode === 'list');
@@ -732,9 +734,9 @@ $('kChips').addEventListener('click', e => {
   const b = e.target.closest('[data-kc]'); if (!b) return;
   const [k, v] = [b.dataset.kc.split(':')[0], b.dataset.kc.slice(b.dataset.kc.indexOf(':') + 1)];
   const clr = id => { $(id).value = ''; };
-  if (k === 'all') { fInc.clear(); fExc.clear(); fTags.clear(); ['pf', 'sf', 'genre', 'fmt', 'q', 'hMin', 'hMax', 'mcMin', 'myMin', 'played', 'tagIn'].forEach(clr); }
+  if (k === 'all') { fInc.clear(); fExc.clear(); fTags.clear(); ['pf', 'sf', 'genre', 'fmt', 'q', 'hMin', 'hMax', 'mcMin', 'myMin', 'played', 'lastP', 'tagIn'].forEach(clr); }
   else if (k === 'inc') fInc.delete(v); else if (k === 'exc') fExc.delete(v); else if (k === 'tag') fTags.delete(v);
-  else if (k === 'sel') clr(v); else if (k === 'q') clr('q'); else if (k === 'h') { clr('hMin'); clr('hMax'); } else if (k === 'mc') clr('mcMin'); else if (k === 'my') clr('myMin'); else if (k === 'pl') clr('played');
+  else if (k === 'sel') clr(v); else if (k === 'q') clr('q'); else if (k === 'h') { clr('hMin'); clr('hMax'); } else if (k === 'mc') clr('mcMin'); else if (k === 'my') clr('myMin'); else if (k === 'pl') clr('played'); else if (k === 'lp') clr('lastP');
   shown = PAGE; render();
 });
 // klik w tag (edycja gry, podobne gry) → półka przefiltrowana po tym tagu
@@ -1856,7 +1858,7 @@ document.body.addEventListener('keydown', e => {
   const o = e.target.closest && e.target.closest('[data-open],[data-ev]');
   if (o && e.target === o && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); o.click(); }
 });
-['q', 'pf', 'sf', 'sort', 'genre', 'fmt', 'hMin', 'hMax', 'mcMin', 'myMin', 'played', 'needData'].forEach(i => $(i).addEventListener('input', () => { shown = PAGE; render(); }));
+['q', 'pf', 'sf', 'sort', 'genre', 'fmt', 'hMin', 'hMax', 'mcMin', 'myMin', 'played', 'lastP', 'needData'].forEach(i => $(i).addEventListener('input', () => { shown = PAGE; render(); }));
 $('jYear').addEventListener('input', render);
 $('sYear').addEventListener('input', () => { sMonth = null; render(); });
 const kOpen = o => { $('kol').classList.toggle('open', o); document.body.classList.toggle('kopen', o); $('fBtn').setAttribute('aria-expanded', o); if (o) $('kside').scrollTop = 0; else window.scrollTo(0, 0); };
@@ -1868,7 +1870,7 @@ $('adv').addEventListener('click', e => {
   const h = e.target.closest('[data-hq]'), m = e.target.closest('[data-mq]');
   if (h) { const [a, z] = h.dataset.hq.split('-'); const on = h.getAttribute('aria-pressed') === 'true'; $('hMin').value = on || a === '0' ? '' : a; $('hMax').value = on ? '' : z; }
   else if (m) { $('mcMin').value = m.getAttribute('aria-pressed') === 'true' ? '' : m.dataset.mq; }
-  else if (e.target.id === 'advClear') { ['hMin', 'hMax', 'mcMin', 'myMin', 'played', 'tagIn'].forEach(i => $(i).value = ''); $('needData').checked = false; fTags.clear(); }
+  else if (e.target.id === 'advClear') { ['hMin', 'hMax', 'mcMin', 'myMin', 'played', 'lastP', 'tagIn'].forEach(i => $(i).value = ''); $('needData').checked = false; fTags.clear(); }
   else return;
   shown = PAGE; render();
 });
