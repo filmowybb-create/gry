@@ -39,6 +39,8 @@ const initials = t => String(t || '?').replace(/[^\p{L}\p{N} ]/gu, '').split(/\s
 const thumb = g => `<span class="ph">${esc(initials(g.title))}</span>${cover(g)}`;
 const relOf = g => (g.rawg || {}).released || '';
 const genresOf = g => ((g.rawg || {}).genres || []);
+// ocena krytyków: Metascore, potem OpenCritic, potem Metacritic z RAWG
+const criticOf = g => { const s = g.scores || {}, r = g.rawg || {}; return s.meta ? { v: +s.meta, l: 'MC ' + s.meta } : s.oc ? { v: +s.oc, l: 'OC ' + s.oc } : r.metacritic ? { v: +r.metacritic, l: 'MC ' + r.metacritic } : { v: null, l: '' }; };
 const gTags = g => ((g.rawg || {}).tags || []);
 // tagi RAWG bez ogólników (osiągnięcia, kontroler itp.) – do szukania podobnych gier
 const TAG_SKIP = new Set(['singleplayer', 'multiplayer', 'steam-achievements', 'full-controller-support', 'steam-cloud', 'steam-trading-cards', 'partial-controller-support', 'steam-leaderboards', 'controller', 'achievements', 'cloud-saves', 'in-app-purchases', 'stats', 'steam-workshop', 'remote-play', 'remote-play-together', 'remote-play-on-tv', 'exclusive', 'true-exclusive', 'console-exclusive', 'steamvr-collectibles', 'great-soundtrack', 'includes-level-editor', 'captions-available', 'commentary-available', 'steam-turn-notifications', 'online-multiplayer', 'cross-platform-multiplayer', 'family-sharing', 'valve-anti-cheat-enabled', 'tracked-controller-support', 'controller-support', 'vr', 'ea-origin', 'xbox-live', 'playstation-trophies', 'nintendo-switch-online', 'free-to-play', 'early-access', 'mod', 'demo', 'dlc', 'soundtrack', 'software', 'utilities', 'online', 'lan', 'mmo', 'local-multiplayer', 'split-screen-pvp', 'online-pvp', 'pvp', 'pve', 'online-pve', 'local-pvp', 'shared-split-screen-pvp', 'shared-split-screen']);
@@ -192,9 +194,9 @@ function renderShelf() {
   const num = id => { const v = $(id).value.trim(); return v === '' ? null : Number(v); };
   const hMin = num('hMin'), hMax = num('hMax'), mcMin = num('mcMin'), myMin = num('myMin'), played = $('played').value, lastP = $('lastP').value, need = $('needData').checked;
   const lpDays = g => g.lastPlayed ? (Date.now() - Date.parse(g.lastPlayed)) / 864e5 : null;
-  const critic = g => (g.scores || {}).meta || (g.scores || {}).oc || null;
-  // gry bez danych przechodzą przez filtr zakresu, chyba że zaznaczono „Ukryj gry bez danych”
-  const inRange = (v, lo, hi) => v == null ? !need : (lo == null || v >= lo) && (hi == null || v <= hi);
+  const critic = g => criticOf(g).v;
+  // gry bez danych odpadają z filtra zakresu, chyba że zaznaczono „Pokaż też gry bez danych”
+  const inRange = (v, lo, hi) => v == null ? need : (lo == null || v >= lo) && (hi == null || v <= hi);
   const advOk = g => (hMin == null && hMax == null || inRange((g.hltb || {}).main ?? null, hMin, hMax))
     && (mcMin == null || inRange(critic(g), mcMin, null))
     && (myMin == null || inRange(Number(g.rating) || null, myMin, null))
@@ -259,14 +261,14 @@ function renderShelf() {
         <span class="m hide-s">${esc(pfText(g))}${storesOf(g).length ? ' · ' + esc(storesOf(g).join(', ')) : ''}</span>
         <span class="m num hide-s" title="Czas gry">${g.hours ? esc(g.hours) + ' h' : ''}</span>
         <span class="m num hide-s" title="HowLongToBeat">${h.main ? 'HLTB ' + esc(h.main) : ''}</span>
-        <span class="m num hide-s" title="Metascore / OpenCritic">${sc.meta ? 'MC ' + esc(sc.meta) : sc.oc ? 'OC ' + esc(sc.oc) : ''}</span></div>`;
+        <span class="m num hide-s" title="Ocena krytyków">${esc(criticOf(g).l)}</span></div>`;
     }).join('')
     : page.map(([id, g]) => {
       const sc = g.scores || {};
       return `<div class="box${selected.has(id) ? ' sel' : ''}" tabindex="0" data-open="${esc(id)}" style="--c:${col(g.platform)}">
         <div class="cv">${thumb(g)}<span class="tick"></span></div>
         <h4>${g.next ? `<span class="qb" title="Play Next">▶${g.next}</span> ` : ''}${g.priority ? '<span class="star">★</span> ' : ''}${esc(g.title)}</h4>
-        <div class="sub">${stLabel(g.status)}<span>${esc(pfText(g))}</span>${g.hours ? `<span>${esc(g.hours)} h</span>` : ''}${(g.hltb || {}).main ? `<span>HLTB ${esc(g.hltb.main)} h</span>` : ''}${sc.meta ? `<span>MC ${esc(sc.meta)}</span>` : sc.oc ? `<span>OC ${esc(sc.oc)}</span>` : ''}${g.rating ? `<span>★ ${esc(g.rating)}</span>` : ''}${/^rel/.test($('sort').value) && relOf(g) ? `<span>${esc(relOf(g).slice(0, 4))}</span>` : ''}</div></div>`;
+        <div class="sub">${stLabel(g.status)}<span>${esc(pfText(g))}</span>${g.hours ? `<span>${esc(g.hours)} h</span>` : ''}${(g.hltb || {}).main ? `<span>HLTB ${esc(g.hltb.main)} h</span>` : ''}${criticOf(g).l ? `<span>${esc(criticOf(g).l)}</span>` : ''}${g.rating ? `<span>★ ${esc(g.rating)}</span>` : ''}${/^rel/.test($('sort').value) && relOf(g) ? `<span>${esc(relOf(g).slice(0, 4))}</span>` : ''}</div></div>`;
     }).join('');
   $('more').innerHTML = list.length > shown ? `<button id="moreBtn">Pokaż więcej (${list.length - shown})</button>` : '';
   updateSelBar();
