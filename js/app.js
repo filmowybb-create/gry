@@ -966,7 +966,15 @@ document.addEventListener('click', e => {
   shown = PAGE; render();
   toast('Półka: gry z tagiem „' + pretty(b.dataset.ftag) + '”');
 }, true);
-const addTagF = v => { const t = String(v || '').trim().toLowerCase().replace(/\s+/g, '-'); if (!t) return; fTags.add(t); $('tagIn').value = ''; shown = PAGE; render(); };
+// wpisany tekst → istniejący tag: dokładny, potem zaczynający się od tekstu, potem zawierający go (najczęstszy wygrywa)
+const addTagF = v => {
+  const q = norm(v); if (!q) return;
+  const tc = {}; Store.list().forEach(([, g]) => gTags(g).forEach(t => tc[t] = (tc[t] || 0) + 1));
+  const tags = Object.keys(tc).sort((a, b) => tc[b] - tc[a]), nt = t => norm(pretty(t));
+  const t = tags.find(x => nt(x) === q) || tags.find(x => nt(x).startsWith(q)) || tags.find(x => nt(x).split(' ').some(w => w.startsWith(q))) || tags.find(x => nt(x).includes(q));
+  if (!t) { toast(`Żadna gra nie ma tagu pasującego do „${String(v).trim()}”`); return; }
+  fTags.add(t); $('tagIn').value = ''; shown = PAGE; render();
+};
 $('tagIn').addEventListener('change', () => addTagF($('tagIn').value));
 $('tagIn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addTagF($('tagIn').value); } });
 $('adv').addEventListener('click', e => {
