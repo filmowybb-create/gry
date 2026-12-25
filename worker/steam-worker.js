@@ -15,6 +15,7 @@
  *   GG_DEALS_KEY   (Secret)  – opcjonalnie: klucz API GG.deals (inaczej aplikacja wysyła swój)
  *
  * Ceny: GET /?gg=APPID,APPID… zwraca odpowiedź API GG.deals (region pl).
+ * Steam App ID po tytule: GET /?steamsearch=tytuł → {items:[{id,name}]}.
  */
 const API = 'https://api.steampowered.com';
 async function steam(path, params, key) {
@@ -64,6 +65,12 @@ export default {
     if (req.method !== 'GET') return json({ error: 'Tylko GET' }, 405);
     if (!env.APP_TOKEN || req.headers.get('X-Token') !== env.APP_TOKEN) return json({ error: 'Zły token aplikacji' }, 401);
     const url = new URL(req.url);
+    if (url.searchParams.has('steamsearch')) {
+      const term = (url.searchParams.get('steamsearch') || '').slice(0, 100);
+      const r = await fetch(`https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(term)}&l=english&cc=pl`);
+      const body = await r.json().catch(() => null);
+      return json({ items: ((body && body.items) || []).filter(x => x.type === 'app').slice(0, 10).map(x => ({ id: x.id, name: x.name })) });
+    }
     if (url.searchParams.has('gg')) {
       const ids = url.searchParams.get('gg').split(',').filter(x => /^\d+$/.test(x)).slice(0, 100);
       const key = env.GG_DEALS_KEY || req.headers.get('X-GG-Key');

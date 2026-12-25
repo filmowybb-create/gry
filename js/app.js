@@ -463,8 +463,20 @@ $('wPrint').onclick = () => window.print();
 // Steam App ID z RAWG, gdy gra go nie ma (ceny GG.deals szukamy po Steam App ID)
 async function steamIdFromRawg(g) {
   const key = Store.steam.rawgKey, rid = (g.rawg || {}).id;
-  if (!key || !rid) return null;
-  try { const j = await rawgGet(`games/${rid}/stores`, key); const st = (j.results || []).find(x => x.store_id === 1 && /\/app\/(\d+)/.test(x.url || '')); return st ? Number(st.url.match(/\/app\/(\d+)/)[1]) : null; } catch (_) { return null; }
+  if (key && rid) {
+    try { const j = await rawgGet(`games/${rid}/stores`, key); const st = (j.results || []).find(x => x.store_id === 1 && /\/app\/(\d+)/.test(x.url || '')); if (st) return Number(st.url.match(/\/app\/(\d+)/)[1]); } catch (_) { }
+  }
+  // wyszukiwarka sklepu Steam przez Workera (nowszy kod Workera)
+  const W = Store.steam;
+  if (W.workerUrl) {
+    try {
+      const r = await fetch(`${W.workerUrl}/?steamsearch=${encodeURIComponent(ggClean(g.title))}`, { headers: { 'X-Token': W.token || '' } });
+      const j = r.ok ? await r.json() : null, want = norm(ggClean(g.title));
+      const hit = j && (j.items || []).find(x => norm(ggClean(x.name)) === want);
+      if (hit) return Number(hit.id);
+    } catch (_) { }
+  }
+  return null;
 }
 async function ggPrices(ids) {
   const key = Store.steam.ggKey, qs = `ids=${ids.join(',')}&region=pl`;
@@ -493,7 +505,7 @@ async function refreshPrices(quiet) {
     let wl = Store.list().filter(([, g]) => g.status === 'wish');
     if (!wl.length) { if (!quiet) toast('Wishlista jest pusta'); return; }
     // brakujące Steam App ID uzupełniamy z RAWG
-    for (const [id, g] of wl.filter(([, g]) => !g.steamAppId && (g.rawg || {}).id).slice(0, 30)) { const a = await steamIdFromRawg(g); if (a) Store.put(id, { ...Store.get(id), steamAppId: a }); }
+    for (const [id, g] of wl.filter(([, g]) => !g.steamAppId && (quiet ? !g.steamTried : true)).slice(0, 40)) { const a = await steamIdFromRawg(g); Store.put(id, a ? { ...Store.get(id), steamAppId: a } : { ...Store.get(id), steamTried: Date.now() }); }
     wl = Store.list().filter(([, g]) => g.status === 'wish');
     const withId = wl.filter(([, g]) => g.steamAppId), out = [];
     for (let i = 0; i < withId.length; i += 100) {
@@ -1225,7 +1237,7 @@ function details(g) {
   if (rw.genres && rw.genres.length) rows.push(['Gatunki', rw.genres.join(', ')]);
   const pz = priceOf(g);
   if (pz && pz.cur != null) rows.push(['Cena (GG.deals)', { html: `${pz.atLow ? '🔥 ' : ''}<b>${esc(zl(pz.cur))}</b> · sklepy ${esc(zl(pz.r) || '–')} · keyshopy ${esc(zl(pz.k) || '–')} · najniżej ${esc(zl(pz.low) || '–')} ${pz.url && /^https:\/\/gg\.deals\//.test(pz.url) ? `· <a href="${esc(pz.url)}" target="_blank" rel="noopener">GG.deals</a>` : ''}` }]);
-  else if (g.status === 'wish') rows.push(['Cena (GG.deals)', g.price && g.price.none ? 'brak na GG.deals' : g.steamAppId ? 'jeszcze nie pobrana' : 'brak Steam App ID – dopasuj w RAWG']);
+  else if (g.status === 'wish') rows.push(['Cena (GG.deals)', { html: (g.price && g.price.none ? 'GG.deals nie zna tej gry pod tym Steam App ID' : g.steamAppId ? 'jeszcze nie pobrana – Ustawienia → Odśwież ceny' : 'nie znalazłem gry na Steamie – wpisz Steam App ID w zakładce Kolekcja') + ` · <a href="https://gg.deals/search/?title=${encodeURIComponent(g.title)}" target="_blank" rel="noopener">szukaj na GG.deals</a>` }]);
   if (rw.tags && rw.tags.length) rows.push(['Tagi', { html: `<span class="tagl">${rw.tags.map(t => `<button type="button" class="why" data-ftag="${esc(t)}" title="Pokaż gry z tym tagiem">${esc(pretty(t))}</button>`).join('')}</span>` }]);
   if (rw.released) rows.push(['Premiera', fmt(rw.released)]);
   const ggUrl = g.ggSlug ? `https://gg.deals/game/${encodeURIComponent(g.ggSlug)}/` : `https://gg.deals/search/?title=${encodeURIComponent(ggClean(g.title))}`;
@@ -1319,6 +1331,7 @@ function gameForm(id) {
       <div class="addst"><input id="fListNew" type="text" placeholder="Nowa lista, np. Kooperacja" maxlength="60" autocomplete="off"><button type="button" id="fListAdd">Dodaj</button></div></div>
     <div class="w"><span class="lab">Sklepy</span><div class="stores" id="fStores"></div>
       <div class="addst"><input id="fStoreNew" type="text" placeholder="Inny sklep, np. Humble" maxlength="40" autocomplete="off"><button type="button" id="fStoreAdd">Dodaj</button></div></div>
+    <label class="w">Steam App ID <span class="mut" style="font-weight:400">– potrzebny do cen z GG.deals; wklej numer albo link ze sklepu Steam</span><input name="steamAppIdIn" type="text" inputmode="url" autocomplete="off" placeholder="np. 1145360 albo https://store.steampowered.com/app/1145360/" value="${esc(g.steamAppId || '')}"></label>
     </div><div class="f gp" data-gp="2" hidden>
     <label class="w">Notatki<textarea name="notes" rows="6" maxlength="2000">${esc(g.notes)}</textarea></label>
     ${details(g) || '<p class="w mut" style="font-size:13px">Brak danych z importów – użyj „Dopasuj w RAWG” albo odśwież grę z GG.deals.</p>'}
@@ -1373,6 +1386,7 @@ function gameForm(id) {
       n[el.name] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? (el.value === '' ? null : Number(el.value)) : el.value.trim();
     }
     if (!n.title) return;
+    { const v = n.steamAppIdIn || '', m = v.match(/\/app\/(\d+)/) || v.match(/^(\d{1,9})$/); delete n.steamAppIdIn; if (m) { if (String(m[1]) !== String((old || {}).steamAppId || '')) { n.steamAppId = Number(m[1]); delete n.price; } } else if (!v) delete n.steamAppId; }
     Object.assign(n, extra.data || {});
     if (extra.scores) n.scores = { ...(n.scores || {}), ...extra.scores };
     n.stores = [...pick];
