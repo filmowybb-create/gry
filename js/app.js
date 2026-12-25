@@ -478,7 +478,9 @@ async function ggPrices(ids) {
     // przeglądarka może nie mieć dostępu (CORS) – wtedy przez Workera
     const W = Store.steam;
     if (j || !W.workerUrl) throw e instanceof TypeError ? new Error('GG.deals nie pozwala pytać z przeglądarki – zaktualizuj Workera (README → Ceny z GG.deals)') : e;
-    const r = await fetch(`${W.workerUrl}/?gg=${ids.join(',')}`, { headers: { 'X-Token': W.token || '', 'X-GG-Key': key } });
+    let r;
+    try { r = await fetch(`${W.workerUrl}/?gg=${ids.join(',')}`, { headers: { 'X-Token': W.token || '', 'X-GG-Key': key } }); }
+    catch (_) { throw new Error('GG.deals nie pozwala pytać bezpośrednio z przeglądarki, a Worker ma jeszcze stary kod. Wklej w Cloudflare nowy kod Workera (README → Ceny z GG.deals)'); }
     j = await r.json().catch(() => null);
     if (!r.ok) throw new Error((j && j.error) || 'Worker: błąd ' + r.status + ' (czy Worker ma nowy kod z README?)');
   }
