@@ -1,8 +1,8 @@
 /* Półka gier – interfejs */
 'use strict';
 {
-const ST = { backlog: 'Backlog', playing: 'Playing', ongoing: 'Ongoing', completed: 'Completed', maxed: 'Maxed', shelved: 'Shelved', retired: 'Retired', abandoned: 'Abandoned' };
-const ST_HINT = { backlog: 'czeka na zagranie', playing: 'gram teraz', ongoing: 'gra bez końca, wracam od czasu do czasu', completed: 'ukończony główny wątek', maxed: '100%, wszystko zrobione', shelved: 'odłożona, wrócę do niej', retired: 'gra bez końca, z którą skończyłem', abandoned: 'porzucona, nie wrócę' };
+const ST = { backlog: 'Backlog', playing: 'Playing', ongoing: 'Ongoing', completed: 'Completed', maxed: 'Maxed', shelved: 'Shelved', retired: 'Retired', abandoned: 'Abandoned', wish: 'Wishlist' };
+const ST_HINT = { backlog: 'czeka na zagranie', playing: 'gram teraz', ongoing: 'gra bez końca, wracam od czasu do czasu', completed: 'ukończony główny wątek', maxed: '100%, wszystko zrobione', shelved: 'odłożona, wrócę do niej', retired: 'gra bez końca, z którą skończyłem', abandoned: 'porzucona, nie wrócę', wish: 'chcę kupić – jeszcze jej nie mam' };
 const FINISHED = ['completed', 'maxed'];            // liczą się jako ukończone
 const ENDED = ['completed', 'maxed', 'retired', 'abandoned']; // dostają datę zakończenia
 const PF = { 'PC': '--pc', 'Xbox Series X': '--xbox', 'Nintendo Switch 2': '--switch', 'GeForce Now': '--gfn', 'Inna': '--inna' };
@@ -40,6 +40,16 @@ const thumb = g => `<span class="ph">${esc(initials(g.title))}</span>${cover(g)}
 const relOf = g => (g.rawg || {}).released || '';
 const genresOf = g => ((g.rawg || {}).genres || []);
 // ocena krytyków: Metascore, potem OpenCritic, potem Metacritic z RAWG
+// ceny z GG.deals (dla gier z wishlisty)
+const zl = v => v == null || v === '' ? '' : Number(v).toFixed(2).replace('.', ',') + ' zł';
+const priceOf = g => {
+  const p = g.price; if (!p) return null;
+  const r = p.retail != null ? +p.retail : null, k = p.keys != null ? +p.keys : null;
+  const best = [r, k].filter(v => v != null && !isNaN(v)), cur = best.length ? Math.min(...best) : null;
+  const hist = [p.histRetail, p.histKeys].filter(v => v != null && !isNaN(+v)).map(Number), low = hist.length ? Math.min(...hist) : null;
+  return { r, k, cur, low, atLow: cur != null && low != null && cur <= low * 1.03, url: p.url };
+};
+const priceLine = g => { const p = priceOf(g); if (!p || p.cur == null) return ''; return `<span class="pr${p.atLow ? ' low' : ''}" title="${esc(['Sklepy: ' + (zl(p.r) || '–'), 'Keyshopy: ' + (zl(p.k) || '–'), 'Najniżej w historii: ' + (zl(p.low) || '–')].join(' · '))}">${p.atLow ? '🔥 ' : ''}${esc(zl(p.cur))}</span>`; };
 // data ostatniej zmiany na obecny status: wpis z dziennika, a bez niego data zakończenia / rozpoczęcia
 const statusDate = g => { const l = (g.log || []).filter(x => x && x.s === g.status && x.d).map(x => x.d).sort().pop(); return l || (ENDED.includes(g.status) ? g.finished : (g.status === 'playing' || g.status === 'ongoing') ? g.started : '') || ''; };
 const criticOf = g => { const s = g.scores || {}, r = g.rawg || {}; return s.meta ? { v: +s.meta, l: 'MC ' + s.meta } : s.oc ? { v: +s.oc, l: 'OC ' + s.oc } : r.metacritic ? { v: +r.metacritic, l: 'MC ' + r.metacritic } : { v: null, l: '' }; };
@@ -149,7 +159,7 @@ function checkIncoming() {
 }
 
 /* ---------- nawigacja ---------- */
-const VIEWS = ['tablica', 'polka', 'listy', 'dziennik', 'plan', 'statystyki'];
+const VIEWS = ['tablica', 'polka', 'listy', 'dziennik', 'plan', 'statystyki', 'rok', 'porzadki'];
 let curListId = null;
 const stHidden = new Set();
 try { JSON.parse(localStorage.getItem('gry-sthidden') || '[]').forEach(x => stHidden.add(x)); } catch (_) { }
@@ -170,6 +180,8 @@ function render() {
   else if (curView === 'listy') renderLists();
   else if (curView === 'plan') renderPlan();
   else if (curView === 'tablica') renderBoard();
+  else if (curView === 'rok') renderWrap();
+  else if (curView === 'porzadki') renderClean();
   else renderShelf();
 }
 
@@ -179,7 +191,7 @@ function renderShelf() {
   const qn = queue();
 
   const isPrio = g => g.status === 'backlog' && !!g.priority;
-  const counts = { all: all.length, next: qn.length, prio: all.filter(([, g]) => isPrio(g)).length }; for (const k in ST) counts[k] = all.filter(([, g]) => g.status === k).length;
+  const counts = { all: all.filter(([, g]) => g.status !== 'wish').length, next: qn.length, prio: all.filter(([, g]) => isPrio(g)).length }; for (const k in ST) counts[k] = all.filter(([, g]) => g.status === k).length;
   // statusy: klik = pokaż (łączone „lub”), drugi klik = ukryj, trzeci = wyłącz
   const fName = { all: 'Wszystkie', next: 'Play Next', prio: '★ Priorytet', ...ST };
   const noF = !fInc.size && !fExc.size;
@@ -188,9 +200,12 @@ function renderShelf() {
     return `<button aria-pressed="${st === 'on'}" class="${st === 'ex' ? 'ex' : ''}" data-f="${k}" title="${k === 'all' ? 'Wyczyść filtr statusu' : 'Klik: pokaż · drugi klik: ukryj · trzeci: wyłącz'}">${st === 'ex' ? '− ' : ''}${l}<span class="n">${counts[k]}</span></button>`;
   }).join('');
   $('tHint').hidden = true;
+  const pts = Store.settings.priceTs;
+  $('wishNote').hidden = !counts.wish;
+  $('wishNote').innerHTML = counts.wish ? `Wishlista nie liczy się do „Wszystkie”. Ceny: GG.deals${pts ? ', ' + fmt(new Date(pts).toISOString().slice(0, 10)) : ''} · <button type="button" class="linkb" id="prRef">${Store.steam.ggKey ? 'odśwież ceny' : 'dodaj klucz API'}</button>` : '';
   $('tHint').innerHTML = noF ? '' : [fInc.size ? `Pokazuję: <b>${[...fInc].map(k => esc(fName[k])).join(' + ')}</b>` : 'Pokazuję: <b>wszystkie</b>', fExc.size ? `bez: <b>${[...fExc].map(k => esc(fName[k])).join(', ')}</b>` : ''].filter(Boolean).join(' · ') + ' <span class="mut">— kliknij status ponownie, by go ukryć lub wyłączyć</span>';
   const hasF = (g, k) => k === 'next' ? !!g.next : k === 'prio' ? isPrio(g) : g.status === k;
-  const stOk = g => (!fInc.size || [...fInc].some(k => hasF(g, k))) && ![...fExc].some(k => hasF(g, k));
+  const stOk = g => (fInc.size ? [...fInc].some(k => hasF(g, k)) : g.status !== 'wish') && ![...fExc].some(k => hasF(g, k));
 
   const q = norm($('q').value), pf = $('pf').value, sf = $('sf').value, so = $('sort').value, gf = $('genre').value, ff = $('fmt').value;
   const num = id => { const v = $(id).value.trim(); return v === '' ? null : Number(v); };
@@ -229,12 +244,13 @@ function renderShelf() {
     upd: (a, b) => (b.updated || 0) - (a.updated || 0), title: (a, b) => a.title.localeCompare(b.title, 'pl'),
     pri: (a, b) => (!!b.priority - !!a.priority) || a.title.localeCompare(b.title, 'pl'), hours: (a, b) => (b.hours || 0) - (a.hours || 0),
     start: (a, b) => (b.started || '').localeCompare(a.started || ''), fin: (a, b) => (b.finished || '').localeCompare(a.finished || ''),
-    meta: (a, b) => ((b.scores || {}).meta || (b.scores || {}).oc || 0) - ((a.scores || {}).meta || (a.scores || {}).oc || 0),
+    meta: (a, b) => (criticOf(b).v || 0) - (criticOf(a).v || 0),
     hltb: (a, b) => ((a.hltb || {}).main || 1e9) - ((b.hltb || {}).main || 1e9),
     relNew: (a, b) => (relOf(a) ? 0 : 1) - (relOf(b) ? 0 : 1) || relOf(b).localeCompare(relOf(a)),
     relOld: (a, b) => (relOf(a) ? 0 : 1) - (relOf(b) ? 0 : 1) || relOf(a).localeCompare(relOf(b)),
     mine: (a, b) => (Number(b.rating) || 0) - (Number(a.rating) || 0) || ((b.scores || {}).meta || 0) - ((a.scores || {}).meta || 0),
     last: (a, b) => (b.lastPlayed || '').localeCompare(a.lastPlayed || ''),
+    price: (a, b) => ((priceOf(a) || {}).cur ?? 1e9) - ((priceOf(b) || {}).cur ?? 1e9),
   }[so];
   list.sort((a, b) => fInc.size === 1 && fInc.has('next') && !fExc.size ? a[1].next - b[1].next : by(a[1], b[1]));
   curList = list.map(([id]) => id);
@@ -263,14 +279,14 @@ function renderShelf() {
         <span class="m hide-s">${esc(pfText(g))}${storesOf(g).length ? ' · ' + esc(storesOf(g).join(', ')) : ''}</span>
         <span class="m num hide-s" title="Czas gry">${g.hours ? esc(g.hours) + ' h' : ''}</span>
         <span class="m num hide-s" title="HowLongToBeat">${h.main ? 'HLTB ' + esc(h.main) : ''}</span>
-        <span class="m num hide-s" title="Ocena krytyków">${esc(criticOf(g).l)}</span></div>`;
+        <span class="m num hide-s" title="Ocena krytyków">${g.status === 'wish' && priceOf(g) ? priceLine(g) : esc(criticOf(g).l)}</span></div>`;
     }).join('')
     : page.map(([id, g]) => {
       const sc = g.scores || {};
       return `<div class="box${selected.has(id) ? ' sel' : ''}" tabindex="0" data-open="${esc(id)}" style="--c:${col(g.platform)}">
         <div class="cv">${thumb(g)}<span class="tick"></span></div>
         <h4>${g.next ? `<span class="qb" title="Play Next">▶${g.next}</span> ` : ''}${g.priority ? '<span class="star">★</span> ' : ''}${esc(g.title)}</h4>
-        <div class="sub">${stLabel(g.status)}<span>${esc(pfText(g))}</span>${g.hours ? `<span>${esc(g.hours)} h</span>` : ''}${(g.hltb || {}).main ? `<span>HLTB ${esc(g.hltb.main)} h</span>` : ''}${criticOf(g).l ? `<span>${esc(criticOf(g).l)}</span>` : ''}${g.rating ? `<span>★ ${esc(g.rating)}</span>` : ''}${/^rel/.test($('sort').value) && relOf(g) ? `<span>${esc(relOf(g).slice(0, 4))}</span>` : ''}</div></div>`;
+        <div class="sub">${stLabel(g.status)}<span>${esc(pfText(g))}</span>${g.hours ? `<span>${esc(g.hours)} h</span>` : ''}${(g.hltb || {}).main ? `<span>HLTB ${esc(g.hltb.main)} h</span>` : ''}${g.status === 'wish' ? priceLine(g) : ''}${criticOf(g).l ? `<span>${esc(criticOf(g).l)}</span>` : ''}${g.rating ? `<span>★ ${esc(g.rating)}</span>` : ''}${/^rel/.test($('sort').value) && relOf(g) ? `<span>${esc(relOf(g).slice(0, 4))}</span>` : ''}</div></div>`;
     }).join('');
   $('more').innerHTML = list.length > shown ? `<button id="moreBtn">Pokaż więcej (${list.length - shown})</button>` : '';
   updateSelBar();
@@ -335,6 +351,186 @@ $('selSt').onchange = e => {
   selected.clear(); render();
   toast(`Zmieniono status ${ids.length} ${plural(ids.length)} na ${ST[s]}`, () => Store.putMany(prev));
 };
+/* ---------- Porządki w backlogu ---------- */
+const JUNK = /\b(demo|playtest|beta|test server|public test|soundtrack|ost|dlc|season pass|expansion pass|benchmark|dedicated server|sdk|editor|trial|prologue)\b/i;
+const EDITION = /\b(digital|deluxe|complete|definitive|ultimate|gold|premium|enhanced|anniversary|goty|game of the year|director s cut|directors cut|standard|special|collectors?|legendary|royal|remastered|classic)\b|\b(edition|wydanie)\b|\b(19|20)\d\d\b/g;
+const edKey = t => norm(ggClean(t)).replace(EDITION, ' ').replace(/\s+/g, ' ').trim();
+const cleanShown = {}, cleanDone = { n: 0 };
+function cleanGroups() {
+  const all = Store.list().filter(([, g]) => g.status !== 'wish'), old = Date.now() - 2 * 365 * 864e5;
+  const open = g => !g.cleanOk && !ENDED.includes(g.status);
+  const lp = g => Date.parse(g.lastPlayed || '') || (g.hours > 0 ? Date.parse(g.started || '') : NaN);
+  const junk = all.filter(([, g]) => open(g) && JUNK.test(g.title));
+  const forgot = all.filter(([, g]) => open(g) && ['backlog', 'shelved', 'playing'].includes(g.status) && (Number(g.hours) > 0 || g.lastPlayed) && lp(g) < old && !JUNK.test(g.title))
+    .sort((a, b) => lp(a[1]) - lp(b[1]));
+  const weak = all.filter(([, g]) => open(g) && g.status === 'backlog' && criticOf(g).v != null && criticOf(g).v < 65 && !JUNK.test(g.title)).sort((a, b) => criticOf(a[1]).v - criticOf(b[1]).v);
+  const m = new Map(); all.forEach(x => { if (x[1].cleanDup) return; const k = edKey(x[1].title); if (k.length > 2) (m.get(k) || m.set(k, []).get(k)).push(x); });
+  const dups = [...m.values()].filter(l => l.length > 1).sort((a, b) => a[0][1].title.localeCompare(b[0][1].title, 'pl'));
+  return { junk, dups, forgot, weak };
+}
+function renderClean() {
+  const G = cleanGroups(), total = G.junk.length + G.dups.length + G.forgot.length + G.weak.length;
+  const row = (k, [id, g], extra) => `<div class="crow" data-cid="${esc(id)}"><div class="cv2" data-open="${esc(id)}">${thumb(g)}</div>
+    <div class="ct" data-open="${esc(id)}"><b>${esc(g.title)}</b><small>${stLabel(g.status)} <span>${esc(pfText(g))}</span>${extra ? ' · ' + esc(extra) : ''}</small></div>
+    <div class="ca"><button type="button" data-cact="abandoned">Abandoned</button><button type="button" data-cact="retired">Retired</button><button type="button" data-cact="del">Usuń</button><button type="button" class="ghost" data-cact="keep" title="Zostaw – nie pokazuj więcej w porządkach">Zostaw</button></div></div>`;
+  const sec = (k, title, desc, items, rowFn, bulk) => {
+    const lim = cleanShown[k] || 15;
+    return `<section class="csec"><h2>${title} <span class="n">${items.length}</span></h2><p class="mut">${desc}</p>
+      ${items.length ? items.slice(0, lim).map(rowFn).join('') + (items.length > lim ? `<button type="button" class="linkb" data-cmore="${k}">Pokaż kolejne (${items.length - lim})</button>` : '') + (bulk && items.length > 1 ? `<div class="cbulk">${bulk}</div>` : '') : '<p class="cok">✓ Nic do przejrzenia</p>'}</section>`;
+  };
+  const ago = g => { const t = Date.parse(g.lastPlayed || '') || Date.parse(g.started || ''); return t ? 'grane ' + fmt(new Date(t).toISOString().slice(0, 10)) : ''; };
+  $('cleanOut').innerHTML = `<div class="csum"><div><b>${total}</b><span>do przejrzenia</span></div><div><b>${cleanDone.n}</b><span>przejrzane teraz</span></div><p class="mut">„Zostaw” ukrywa grę z porządków na stałe. Abandoned i Retired dostają dzisiejszą datę zakończenia (widać to w dzienniku), a „Usuń” zapamiętuje grę, żeby import jej nie przywrócił. Każdą zmianę można cofnąć z dymku na dole.</p></div>
+    ${sec('junk', 'Dema, testy, DLC i soundtracki', 'Wpisy, które zwykle nie są osobną grą do ogrania.', G.junk, x => row('junk', x, (x[1].hours ? x[1].hours + ' h' : '')), '<button type="button" data-cbulk="junk:del">Usuń wszystkie z tej grupy</button>')}
+    ${sec('dups', 'Ta sama gra w różnych wydaniach', 'Tytuły różniące się tylko dopiskiem, np. „Digital Edition”, „GOTY”, rok wydania. Połącz je w jeden rekord albo oznacz jako różne gry.', G.dups, l => `<div class="cdup" data-dkey="${esc(l.map(x => x[0]).join(','))}"><div class="cdl">${l.map(([id, g]) => `<span data-open="${esc(id)}"><b>${esc(g.title)}</b> <small>${esc(pfText(g))} · ${esc(ST[g.status] || g.status)}${g.hours ? ' · ' + esc(g.hours) + ' h' : ''}</small></span>`).join('')}</div>
+      <div class="ca"><button type="button" class="pri" data-dact="merge">Połącz</button><button type="button" class="ghost" data-dact="diff">To różne gry</button></div></div>`)}
+    ${sec('forgot', 'Zaczęte i zapomniane', 'Gry z backlogu lub odłożone, w które grałeś, ale nie od ponad 2 lat. Wrócisz do nich, czy zamknąć temat?', G.forgot, x => row('forgot', x, [x[1].hours ? x[1].hours + ' h' : '', ago(x[1])].filter(Boolean).join(' · ')), '<button type="button" data-cbulk="forgot:abandoned">Wszystkie: Abandoned</button>')}
+    ${sec('weak', 'Słabo oceniane w backlogu', 'Ocena krytyków poniżej 65. Może szkoda na nie czasu?', G.weak, x => row('weak', x, criticOf(x[1]).l))}`;
+}
+(() => {
+  const act = (id, a) => {
+    const old = Store.get(id); if (!old) return;
+    cleanDone.n++;
+    if (a === 'del') { Store.remove(id, true); toast(`Usunięto „${old.title}”`, () => Store.put(id, old)); }
+    else if (a === 'keep') { Store.put(id, { ...old, cleanOk: true }); toast(`„${old.title}” zostaje`, () => Store.put(id, old)); }
+    else { const n = { ...old, status: a, finished: old.finished || today() }; delete n.next; saveGame(id, n, old, `„${old.title}”: ${ST[a]}`); }
+  };
+  $('cleanOut').addEventListener('click', e => {
+    const b = e.target.closest('[data-cact]'); if (b) { e.stopPropagation(); act(b.closest('[data-cid]').dataset.cid, b.dataset.cact); return; }
+    const d = e.target.closest('[data-dact]');
+    if (d) {
+      e.stopPropagation(); const ids = d.closest('[data-dkey]').dataset.dkey.split(','); cleanDone.n++;
+      if (d.dataset.dact === 'merge') { const l = ids.map(x => [x, Store.get(x)]).filter(x => x[1]); mergeInto(pickMain(l), ids); }
+      else { const prev = ids.map(x => [x, Store.get(x)]); Store.putMany(prev.map(([x, g]) => [x, { ...g, cleanDup: true, noMergeAsk: true }])); toast('Oznaczono jako różne gry', () => Store.putMany(prev)); }
+      return;
+    }
+    const m = e.target.closest('[data-cmore]'); if (m) { cleanShown[m.dataset.cmore] = (cleanShown[m.dataset.cmore] || 15) + 30; renderClean(); return; }
+    const k = e.target.closest('[data-cbulk]');
+    if (k) {
+      const [grp, a] = k.dataset.cbulk.split(':'), items = cleanGroups()[grp];
+      if (!confirm(`${a === 'del' ? 'Usunąć' : 'Oznaczyć jako ' + ST[a]} ${items.length} ${plural(items.length)}?`)) return;
+      const prev = items.map(([x, g]) => [x, g]); cleanDone.n += items.length;
+      if (a === 'del') Store.removeMany(items.map(([x]) => x), true);
+      else Store.putMany(items.map(([x, g]) => { const n = { ...g, status: a, finished: g.finished || today(), log: [...(g.log || []), { d: today(), s: a, from: g.status }] }; delete n.next; return [x, n]; }));
+      toast(`Gotowe: ${items.length} ${plural(items.length)}`, () => Store.putMany(prev));
+    }
+  });
+})();
+
+/* ---------- Rok w grach (podsumowanie roku) ---------- */
+function renderWrap() {
+  const all = Store.list().filter(([, g]) => g.status !== 'wish');
+  const years = [...new Set(all.map(([, g]) => (g.finished || '').slice(0, 4)).filter(Boolean).concat(today().slice(0, 4)))].sort().reverse();
+  const Y = yearOptions($('wYear'), years, false), P = String(+Y - 1);
+  const inY = d => (d || '').startsWith(Y);
+  const done = all.filter(([, g]) => FINISHED.includes(g.status) && inY(g.finished)).sort((a, b) => a[1].finished.localeCompare(b[1].finished));
+  const doneP = all.filter(([, g]) => FINISHED.includes(g.status) && (g.finished || '').startsWith(P)).length;
+  const dropped = all.filter(([, g]) => (g.status === 'abandoned' || g.status === 'retired') && inY(g.finished));
+  const started = all.filter(([, g]) => inY(g.started));
+  const hrs = Math.round(done.reduce((a, [, g]) => a + (Number(g.hours) || 0), 0));
+  const rated = done.filter(([, g]) => g.rating), avg = rated.length ? (rated.reduce((a, [, g]) => a + +g.rating, 0) / rated.length).toFixed(1).replace('.', ',') : null;
+  const out = $('wrapOut');
+  if (!done.length && !started.length) { out.innerHTML = `<div class="wsec"><h1 class="wh">${Y} w grach</h1><p class="mut">W tym roku nie ma jeszcze ukończonych ani rozpoczętych gier z datami. Daty uzupełniają się przy zmianie statusu.</p></div>`; return; }
+  const per = Array(12).fill(0); done.forEach(([, g]) => per[+g.finished.slice(5, 7) - 1]++);
+  const mx = Math.max(1, ...per), recM = per.indexOf(Math.max(...per));
+  const len = g => Number(g.hours) || (g.hltb || {}).main || null;
+  const byLen = done.filter(([, g]) => len(g)).sort((a, b) => len(b[1]) - len(a[1]));
+  const top = done.slice().sort((a, b) => (Number(b[1].rating) || 0) - (Number(a[1].rating) || 0) || (criticOf(b[1]).v || 0) - (criticOf(a[1]).v || 0)).slice(0, 5);
+  const cnt = arr => { const m = {}; arr.forEach(x => m[x] = (m[x] || 0) + 1); return Object.entries(m).sort((a, b) => b[1] - a[1]); };
+  const pfs = cnt(done.map(([, g]) => g.platform || 'Inna')), gens = cnt(done.flatMap(([, g]) => genresOf(g))).slice(0, 6);
+  const dur = done.filter(([, g]) => g.started && g.started <= g.finished).map(x => [x, days(x[1].started, x[1].finished)]);
+  const fast = dur.slice().sort((a, b) => a[1] - b[1])[0], slow = dur.slice().sort((a, b) => b[1] - a[1])[0];
+  const gcard = ([id, g], sub) => `<div class="wg" role="button" tabindex="0" data-open="${esc(id)}"><span class="wc">${thumb(g)}</span><span><b>${esc(g.title)}</b><small>${esc(sub)}</small></span></div>`;
+  const bars = (rows, total) => rows.map(([k, n]) => `<div class="wb"><span>${esc(PF_SHORT[k] || k)}</span><i style="width:${Math.max(4, Math.round(n / total * 100))}%"></i><b>${n}</b></div>`).join('');
+  const delta = done.length - doneP;
+  out.innerHTML = `
+    <section class="wsec whero"><p class="wk">Podsumowanie</p><h1 class="wh">${Y} w grach</h1>
+      <div class="wbig"><div><b>${done.length}</b><span>${done.length === 1 ? 'ukończona gra' : 'ukończonych gier'}</span></div><div><b>${hrs}</b><span>godzin w ukończonych</span></div><div><b>${started.length}</b><span>rozpoczętych</span></div>${avg ? `<div><b>${avg}</b><span>średnia Twoich ocen</span></div>` : ''}</div>
+      ${doneP ? `<p class="wnote">${delta > 0 ? `O ${delta} więcej niż w ${P} 🎉` : delta < 0 ? `O ${-delta} mniej niż w ${P}` : `Tyle samo co w ${P}`} (${doneP}).</p>` : ''}</section>
+    ${done.length ? `<section class="wsec"><h2>Pierwsza i ostatnia</h2><div class="wgrid2">${gcard(done[0], 'pierwsza ukończona · ' + fmt(done[0][1].finished))}${done.length > 1 ? gcard(done[done.length - 1], 'ostatnia ukończona · ' + fmt(done[done.length - 1][1].finished)) : ''}</div></section>` : ''}
+    ${top.length ? `<section class="wsec"><h2>Twoje najlepsze</h2><ol class="wtop5">${top.map(([id, g], i) => `<li>${gcard([id, g], [g.rating ? '★ ' + g.rating + '/10' : '', criticOf(g).l, pfText(g)].filter(Boolean).join(' · '))}</li>`).join('')}</ol></section>` : ''}
+    ${done.length ? `<section class="wsec"><h2>Miesiące</h2><div class="wmon">${per.map((n, i) => `<div class="${i === recM && n ? 'rec' : ''}"><i style="height:${6 + Math.round(n / mx * 110)}px"></i><b>${n || ''}</b><span>${MON[i]}</span></div>`).join('')}</div>
+      ${Math.max(...per) ? `<p class="wnote">Rekordowy miesiąc: <b>${MONN[recM]}</b> – ${per[recM]} ${per[recM] === 1 ? 'ukończona gra' : 'ukończone gry'}.</p>` : ''}</section>` : ''}
+    ${byLen.length ? `<section class="wsec"><h2>Najdłuższa i najkrótsza</h2><div class="wgrid2">${gcard(byLen[0], 'najdłuższa · ' + len(byLen[0][1]) + ' h')}${byLen.length > 1 ? gcard(byLen[byLen.length - 1], 'najkrótsza · ' + len(byLen[byLen.length - 1][1]) + ' h') : ''}</div>
+      ${fast && slow && fast !== slow ? `<p class="wnote">Najszybciej: <b>${esc(fast[0][1].title)}</b> w ${fast[1] || 1} ${fast[1] === 1 ? 'dzień' : 'dni'}. Najdłużej od startu do końca: <b>${esc(slow[0][1].title)}</b> – ${slow[1]} dni.</p>` : ''}</section>` : ''}
+    ${pfs.length ? `<section class="wsec"><h2>Platformy</h2><div class="wbars">${bars(pfs, done.length)}</div></section>` : ''}
+    ${gens.length ? `<section class="wsec"><h2>Gatunki</h2><div class="wbars">${bars(gens, done.length)}</div></section>` : ''}
+    <section class="wsec"><h2>Bilans</h2><div class="wbig sm"><div><b>${started.length}</b><span>rozpoczętych</span></div><div><b>${done.length}</b><span>ukończonych</span></div><div><b>${dropped.length}</b><span>porzuconych lub zamkniętych</span></div><div><b>${all.filter(([, g]) => g.status === 'backlog').length}</b><span>czeka w backlogu</span></div></div></section>
+    <p class="mut wfoot">Półka gier · ${esc(fmt(today()))}</p>`;
+}
+$('wPrint').onclick = () => window.print();
+
+/* ---------- Ceny z GG.deals (wishlist) ---------- */
+// Steam App ID z RAWG, gdy gra go nie ma (ceny GG.deals szukamy po Steam App ID)
+async function steamIdFromRawg(g) {
+  const key = Store.steam.rawgKey, rid = (g.rawg || {}).id;
+  if (!key || !rid) return null;
+  try { const j = await rawgGet(`games/${rid}/stores`, key); const st = (j.results || []).find(x => x.store_id === 1 && /\/app\/(\d+)/.test(x.url || '')); return st ? Number(st.url.match(/\/app\/(\d+)/)[1]) : null; } catch (_) { return null; }
+}
+async function ggPrices(ids) {
+  const key = Store.steam.ggKey, qs = `ids=${ids.join(',')}&region=pl`;
+  if (!key) throw new Error('brak klucza API GG.deals (Ustawienia → Ceny z GG.deals)');
+  let j = null;
+  try {
+    const r = await fetch(`https://api.gg.deals/v1/prices/by-steam-app-id/?${qs}&key=${encodeURIComponent(key)}`);
+    j = await r.json().catch(() => null);
+    if (!r.ok && !(j && j.data)) throw new Error((j && (j.data && j.data.message || j.message)) || 'GG.deals: błąd ' + r.status);
+  } catch (e) {
+    // przeglądarka może nie mieć dostępu (CORS) – wtedy przez Workera
+    const W = Store.steam;
+    if (j || !W.workerUrl) throw e instanceof TypeError ? new Error('GG.deals nie pozwala pytać z przeglądarki – zaktualizuj Workera (README → Ceny z GG.deals)') : e;
+    const r = await fetch(`${W.workerUrl}/?gg=${ids.join(',')}`, { headers: { 'X-Token': W.token || '', 'X-GG-Key': key } });
+    j = await r.json().catch(() => null);
+    if (!r.ok) throw new Error((j && j.error) || 'Worker: błąd ' + r.status + ' (czy Worker ma nowy kod z README?)');
+  }
+  return (j && j.data) || {};
+}
+let priceBusy = false;
+async function refreshPrices(quiet) {
+  if (priceBusy) return; priceBusy = true;
+  try {
+    let wl = Store.list().filter(([, g]) => g.status === 'wish');
+    if (!wl.length) { if (!quiet) toast('Wishlista jest pusta'); return; }
+    // brakujące Steam App ID uzupełniamy z RAWG
+    for (const [id, g] of wl.filter(([, g]) => !g.steamAppId && (g.rawg || {}).id).slice(0, 30)) { const a = await steamIdFromRawg(g); if (a) Store.put(id, { ...Store.get(id), steamAppId: a }); }
+    wl = Store.list().filter(([, g]) => g.status === 'wish');
+    const withId = wl.filter(([, g]) => g.steamAppId), out = [];
+    for (let i = 0; i < withId.length; i += 100) {
+      const chunk = withId.slice(i, i + 100), data = await ggPrices(chunk.map(([, g]) => g.steamAppId));
+      for (const [id] of chunk) {
+        const g = Store.get(id), d = data[String(g.steamAppId)], p = d && d.prices;
+        out.push([id, { ...g, price: p ? { retail: p.currentRetail, keys: p.currentKeyshops, histRetail: p.historicalRetail, histKeys: p.historicalKeyshops, cur: p.currency, url: d.url, ts: Date.now() } : { none: true, ts: Date.now() } }]);
+      }
+    }
+    if (out.length) Store.putMany(out);
+    Store.setSettings({ priceTs: Date.now() });
+    const low = out.filter(([, g]) => (priceOf(g) || {}).atLow).length, noId = wl.length - withId.length;
+    if (!quiet || low) toast(`Ceny: ${out.length} ${plural(out.length)}${low ? ` · 🔥 ${low} w najniższej cenie w historii` : ''}${noId && !quiet ? ` · ${noId} bez Steam App ID` : ''}`);
+  } catch (e) { if (!quiet) toast('Nie udało się pobrać cen: ' + e.message); }
+  finally { priceBusy = false; }
+}
+function ggKeySetup(after) {
+  openDlg(`<h2>Ceny z GG.deals</h2>
+    <p>Aplikacja pokazuje przy grach z wishlisty aktualną najniższą cenę (sklepy i keyshopy, w zł) oraz najniższą cenę w historii. Potrzebny jest darmowy klucz API GG.deals – do użytku prywatnego:</p>
+    <ol style="margin:8px 0 0;padding-left:20px;font-size:14px">
+      <li>Zaloguj się na <a href="https://gg.deals" target="_blank" rel="noopener">gg.deals</a>, otwórz Ustawienia konta i zakładkę API, wygeneruj klucz.</li>
+      <li>Wklej go poniżej. Zapisze się na Twoim Dysku.</li></ol>
+    <p class="mut" style="font-size:13px">Ceny pobierane są po Steam App ID, więc działają dla gier dostępnych na Steamie. Dane: <a href="https://gg.deals" target="_blank" rel="noopener">GG.deals</a>.</p>
+    <div class="f" style="margin-top:12px"><label class="w">Klucz API GG.deals<input id="ggKey" type="text" autocomplete="off" value="${esc(Store.steam.ggKey || '')}"></label></div>
+    <div class="dbtn"><button id="ggkX">Anuluj</button><button class="pri" id="ggkSave">Zapisz</button></div>`);
+  $('ggkX').onclick = () => after ? after() : closeDlg();
+  $('ggkSave').onclick = () => { const k = $('ggKey').value.trim(); if (k.length < 10) { toast('To nie wygląda na klucz API'); return; } Store.setSteam({ ggKey: k }); toast('Klucz GG.deals zapisany'); after ? after() : closeDlg(); refreshPrices(); };
+}
+// nowa gra na wishliście (np. z „Podobnych gier”)
+function addWish(m) {
+  const all = Store.list(), idx = titleIndex(all), c = idx.get(norm(ggClean(m.name)));
+  if (c && c.length) { toast(`„${m.name}” już jest w kolekcji`); return null; }
+  const id = Store.newId();
+  Store.put(id, { title: m.name, platform: 'PC', status: 'wish', added: today(), cover: m.background_image || '', rawg: { id: m.id, slug: m.slug, genres: (m.genres || []).map(x => x.name), tags: tagsOf(m), metacritic: m.metacritic || null, released: m.released || '', ts: Date.now() } });
+  toast(`„${m.name}” na wishliście`, () => Store.remove(id));
+  if (Store.steam.ggKey) setTimeout(() => refreshPrices(true), 300);
+  return id;
+}
+
 /* ---------- Podobne gry ---------- */
 const simCache = new Map();
 const rawgGet = async (path, key) => {
@@ -408,7 +604,7 @@ async function similarDlg(id) {
   const newRow = c => { const m = c.m, img = rawgImg(m.background_image);
     return `<div class="srow"><div class="cv">${img ? `<img alt="" loading="lazy" src="${esc(img)}">` : `<span class="ph">${esc(initials(m.name))}</span>`}</div><div class="st2"><b>${esc(m.name)}</b>
       <div class="pm"><span>${esc((m.released || '').slice(0, 4))}</span>${m.metacritic ? `<span>MC ${esc(m.metacritic)}</span>` : m.rating ? `<span>RAWG ${esc(m.rating)}/5</span>` : ''}${why(c.ti, c.gi, c.ser ? 'z tej samej serii' : '')}</div></div>
-      <div class="sb"><a class="btn ghost" target="_blank" rel="noopener" href="https://gg.deals/search/?title=${encodeURIComponent(m.name)}">Cena na GG.deals</a><a class="btn ghost" target="_blank" rel="noopener" href="https://rawg.io/games/${esc(m.slug || m.id)}">RAWG</a></div></div>`; };
+      <div class="sb"><button type="button" class="ghost" data-wish="${esc(m.id)}">+ Wishlist</button><a class="btn ghost" target="_blank" rel="noopener" href="https://gg.deals/search/?title=${encodeURIComponent(m.name)}">Cena na GG.deals</a><a class="btn ghost" target="_blank" rel="noopener" href="https://rawg.io/games/${esc(m.slug || m.id)}">RAWG</a></div></div>`; };
   let ownN = 3, newN = 3;
   const draw = () => {
     if (!$('simBody')) return;
@@ -422,6 +618,7 @@ async function similarDlg(id) {
       <p class="mut sm">Propozycje i tagi: RAWG. Ceny sprawdzisz w GG.deals.</p>`;
     if ($('simMoreO')) $('simMoreO').onclick = () => { ownN += 6; draw(); };
     if ($('simMoreN')) $('simMoreN').onclick = () => { newN += 6; draw(); };
+    body.querySelectorAll('[data-wish]').forEach(b => b.onclick = () => { const c = fresh.find(x => String(x.m.id) === b.dataset.wish); if (c && addWish(c.m)) { b.textContent = '✓ Na wishliście'; b.disabled = true; } });
     if ($('simTags')) $('simTags').onclick = () => rawgTags(() => { simCache.delete(id); similarDlg(id); });
   };
   draw();
@@ -461,7 +658,7 @@ function renderBoard() {
   const mx = Math.max(1, ...perM), hrs = Math.round(doneY.reduce((a, [, g]) => a + (Number(g.hours) || 0), 0));
   const rated = doneY.filter(([, g]) => g.rating), avg = rated.length ? (rated.reduce((a, [, g]) => a + Number(g.rating), 0) / rated.length).toFixed(1).replace('.', ',') : '–';
   const backlog = all.filter(([, g]) => g.status === 'backlog').length;
-  $('yrStrip').innerHTML = `<div><div class="lbl2">Rok ${Y}</div><div class="big1">${doneY.length} <small>${doneY.length === 1 ? 'ukończona' : 'ukończone'}</small></div></div>
+  $('yrStrip').innerHTML = `<div><div class="lbl2">Rok ${Y}</div><div class="big1">${doneY.length} <small>${doneY.length === 1 ? 'ukończona' : 'ukończone'}</small></div><a class="bmore2" href="#rok">Podsumowanie roku →</a></div>
     <div class="kv"><div><span class="lbl2">Godziny</span><b>${hrs} h</b></div><div><span class="lbl2">Backlog</span><b>${backlog}</b></div><div><span class="lbl2">Średnia ocena</span><b>${avg}</b></div></div>
     <div class="mbar" role="group" aria-label="Ukończone gry w miesiącach ${Y}">${perM.map((n, i) => `<a href="#statystyki" class="${i + 1 === M ? 'cur' : ''} ${n ? 'has' : ''}" title="${MONN[i]}: ${n}"><span style="height:${4 + Math.round(n / mx * 30)}px"></span>${MON1[i]}</a>`).join('')}</div>`;
   // platformy obecne na tablicy
@@ -545,6 +742,7 @@ function boardDrop(id, to, beforeId) {
     const go = e.target.closest('[data-bgo]'); if (go) { fInc.clear(); fExc.clear(); fInc.add(go.dataset.bgo === 'done' ? 'completed' : go.dataset.bgo); shown = PAGE; }
   });
 })();
+setTimeout(() => { if (Store.steam.ggKey && Date.now() - (Store.settings.priceTs || 0) > 12 * 3600e3 && Store.list().some(([, g]) => g.status === 'wish')) refreshPrices(true); }, 4000);
 const applyTheme = t => { document.documentElement.dataset.theme = t || 'dark'; };
 
 /* ---------- Plan grania ---------- */
@@ -734,6 +932,8 @@ function exportDlg() {
   };
 }
 $('expBtn').onclick = exportDlg;
+$('wYear').addEventListener('change', renderWrap);
+$('kside').addEventListener('click', e => { if (e.target.id === 'prRef') Store.steam.ggKey ? refreshPrices() : ggKeySetup(); });
 $('kChips').addEventListener('click', e => {
   const b = e.target.closest('[data-kc]'); if (!b) return;
   const [k, v] = [b.dataset.kc.split(':')[0], b.dataset.kc.slice(b.dataset.kc.indexOf(':') + 1)];
@@ -929,7 +1129,7 @@ function hbars(rows, unit) {
   return rows.map(([t, v, c, id]) => `<div class="hb"${id ? ` data-open="${esc(id)}" style="cursor:pointer"` : ''}><span class="t">${esc(t)}</span><span class="tr"><i style="width:${v / mx * 100}%;${c ? '--c:' + c : ''}"></i></span><span class="v">${esc(unit ? unit(v) : v)}</span></div>`).join('');
 }
 function renderStats() {
-  const all = Store.list();
+  const all = Store.list().filter(([, g]) => g.status !== 'wish'); // wishlista to gry, których jeszcze nie masz
   const years = [...new Set(all.flatMap(([, g]) => [g.finished, g.started]).filter(Boolean).map(d => d.slice(0, 4)).concat(String(new Date().getFullYear())))].sort().reverse();
   const yr = yearOptions($('sYear'), years, false);
   const done = all.filter(([, g]) => FINISHED.includes(g.status) && (g.finished || '').startsWith(yr));
@@ -1021,6 +1221,9 @@ function details(g) {
   const rw = g.rawg || {};
   if (rw.rating) rows.push(['RAWG', 'gracze ' + rw.rating + ' / 5' + (rw.ratings ? ' (' + rw.ratings + ' ocen)' : '')]);
   if (rw.genres && rw.genres.length) rows.push(['Gatunki', rw.genres.join(', ')]);
+  const pz = priceOf(g);
+  if (pz && pz.cur != null) rows.push(['Cena (GG.deals)', { html: `${pz.atLow ? '🔥 ' : ''}<b>${esc(zl(pz.cur))}</b> · sklepy ${esc(zl(pz.r) || '–')} · keyshopy ${esc(zl(pz.k) || '–')} · najniżej ${esc(zl(pz.low) || '–')} ${pz.url && /^https:\/\/gg\.deals\//.test(pz.url) ? `· <a href="${esc(pz.url)}" target="_blank" rel="noopener">GG.deals</a>` : ''}` }]);
+  else if (g.status === 'wish') rows.push(['Cena (GG.deals)', g.price && g.price.none ? 'brak na GG.deals' : g.steamAppId ? 'jeszcze nie pobrana' : 'brak Steam App ID – dopasuj w RAWG']);
   if (rw.tags && rw.tags.length) rows.push(['Tagi', { html: `<span class="tagl">${rw.tags.map(t => `<button type="button" class="why" data-ftag="${esc(t)}" title="Pokaż gry z tym tagiem">${esc(pretty(t))}</button>`).join('')}</span>` }]);
   if (rw.released) rows.push(['Premiera', fmt(rw.released)]);
   const ggUrl = g.ggSlug ? `https://gg.deals/game/${encodeURIComponent(g.ggSlug)}/` : `https://gg.deals/search/?title=${encodeURIComponent(ggClean(g.title))}`;
@@ -1225,9 +1428,12 @@ function settings() {
     <h3>Oceny (RAWG)</h3>
     <p class="mut">Metascore, ocena graczy i gatunki z bazy RAWG. ${Store.steam.rawgKey ? 'Klucz API jest zapisany.' : 'Potrzebny darmowy klucz API.'}</p>
     <div class="acts"><button id="rwOpen">Pobierz oceny z RAWG</button><button class="ghost" id="rwKeyBtn">${Store.steam.rawgKey ? 'Zmień klucz' : 'Dodaj klucz'}</button></div>
-    <h3>Duplikaty</h3>
-    <p class="mut">Gry, które mają kilka rekordów (np. osobno na Switchu i na PC), możesz połączyć w jeden.</p>
-    <div class="acts"><button id="dupBtn">Znajdź i połącz duplikaty</button></div>
+    <h3>Ceny z GG.deals</h3>
+    <p class="mut">Ceny gier z wishlisty (sklepy, keyshopy, najniższa w historii). ${Store.steam.ggKey ? 'Klucz API jest zapisany.' : 'Potrzebny darmowy klucz API GG.deals.'}</p>
+    <div class="acts"><button id="prNow">Odśwież ceny</button><button class="ghost" id="ggKeyBtn">${Store.steam.ggKey ? 'Zmień klucz' : 'Dodaj klucz'}</button></div>
+    <h3>Duplikaty i porządki</h3>
+    <p class="mut">Gry, które mają kilka rekordów (np. osobno na Switchu i na PC), możesz połączyć w jeden. W Porządkach przejrzysz też dema, różne wydania tej samej gry i dawno porzucone gry.</p>
+    <div class="acts"><button id="dupBtn">Znajdź i połącz duplikaty</button><a class="btn ghost" href="#porzadki" id="toClean">Porządki w backlogu</a></div>
     <h3>Usunięte gry</h3>
     <p class="mut">Gry usunięte z półki nie wracają przy imporcie z GG.deals, Steam i Exophase. ${Store.ignored().length ? `Pomijanych: <b>${Store.ignored().length}</b>.` : 'Na razie nic nie usunąłeś.'}</p>
     ${Store.ignored().length ? '<div class="acts"><button id="ignBtn">Pokaż usunięte gry</button></div>' : ''}
@@ -1249,7 +1455,8 @@ function settings() {
   if ($('sNow')) $('sNow').onclick = () => doSync(true);
   $('ggBm2').href = bookmarklet(); $('ggBm2').onclick = e => { e.preventDefault(); toast('Przeciągnij ten przycisk na pasek zakładek'); };
   $('ggOpen').onclick = ggPaste;
-  $('dupBtn').onclick = mergeAll;
+  $('dupBtn').onclick = mergeAll; $('toClean').onclick = () => closeDlg();
+  $('prNow').onclick = () => Store.steam.ggKey ? refreshPrices() : ggKeySetup(settings); $('ggKeyBtn').onclick = () => ggKeySetup(settings);
   $('rwOpen').onclick = rawgFetch; $('rwKeyBtn').onclick = () => rawgSetup(settings);
   $('bExp').onclick = () => {
     const blob = new Blob([JSON.stringify(Store.exportData(), null, 1)], { type: 'application/json' });

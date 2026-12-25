@@ -54,7 +54,8 @@
           <div class="ktop"><h2>Filtry</h2><button type="button" class="ghost" id="kClose" aria-label="Zamknij filtry">✕</button></div>
           <div class="ks"><h3 class="kh">Status</h3>
             <div class="tabs" id="tabs" role="group" aria-label="Status"></div>
-            <p class="kn">Klik: pokaż · drugi klik: ukryj · trzeci: wyłącz</p></div>
+            <p class="kn">Klik: pokaż · drugi klik: ukryj · trzeci: wyłącz</p>
+            <p class="kn" id="wishNote" hidden></p></div>
           <div class="ks"><h3 class="kh">Platforma i sklep</h3>
             <select id="pf" aria-label="Platforma"></select>
             <select id="sf" aria-label="Sklep"></select></div>
@@ -83,6 +84,7 @@
             <button type="button" class="linkb" id="advClear">Wyczyść te filtry</button></div>
         </div>
           <button class="ghost" id="advBtn" hidden aria-expanded="true">Więcej filtrów</button>
+          <a class="btn ghost kclean" href="#porzadki">🧹 Porządki w backlogu</a>
           <div class="kdone"><button type="button" class="pri" id="kDone">Pokaż wyniki</button></div>
         </aside>
         <div class="kmain">
@@ -93,7 +95,7 @@
               <option value="upd">Ostatnio zmieniane</option><option value="title">Tytuł A–Z</option>
               <option value="pri" selected>Priorytet najpierw</option><option value="hours">Najwięcej godzin</option>
               <option value="start">Data rozpoczęcia</option><option value="fin">Data zakończenia</option>
-              <option value="last">Ostatnio grane</option><option value="meta">Najlepiej oceniane</option><option value="hltb">Najkrótsze (HLTB)</option><option value="mine">Moja ocena</option><option value="relNew">Premiera: najnowsze</option><option value="relOld">Premiera: najstarsze</option>
+              <option value="last">Ostatnio grane</option><option value="meta">Najlepiej oceniane</option><option value="hltb">Najkrótsze (HLTB)</option><option value="mine">Moja ocena</option><option value="relNew">Premiera: najnowsze</option><option value="relOld">Premiera: najstarsze</option><option value="price">Najtańsze (wishlist)</option>
             </select>
             <div class="seg" role="group" aria-label="Widok">
               <button id="vGrid" title="Siatka" aria-label="Siatka">▦</button><button id="vList" title="Lista" aria-label="Lista">☰</button>
@@ -137,10 +139,27 @@
       </div>
     </section>
 
+    <!-- PORZĄDKI -->
+    <section class="view" id="v-porzadki" hidden>
+      <div class="band wrap">
+        <div class="wtop"><a href="#polka" class="linkb">← Kolekcja</a></div>
+        <h1 class="ch">Porządki w backlogu</h1>
+        <div id="cleanOut"></div>
+      </div>
+    </section>
+
+    <!-- ROK W GRACH -->
+    <section class="view" id="v-rok" hidden>
+      <div class="band wrap">
+        <div class="wtop"><a href="#statystyki" class="linkb">← Statystyki</a><select id="wYear" aria-label="Rok"></select><button type="button" class="ghost" id="wPrint">Zapisz jako PDF</button></div>
+        <div id="wrapOut"></div>
+      </div>
+    </section>
+
     <!-- STATYSTYKI -->
     <section class="view" id="v-statystyki" hidden>
       <div class="band">
-        <div class="head"><h2>Statystyki</h2><select id="sYear" aria-label="Rok"></select></div>
+        <div class="head"><h2>Statystyki</h2><a class="btn ghost" href="#rok" id="toWrap">Rok w grach →</a><select id="sYear" aria-label="Rok"></select></div>
         <div class="kpis" id="kpis"></div>
         <div class="cards">
           <div class="card wide"><h3 id="mTitle">Ukończone w roku</h3><div class="year" id="year"></div><div class="dlist" id="doneList"></div></div>

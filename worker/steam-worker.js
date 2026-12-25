@@ -12,6 +12,9 @@
  *   FAMILY         (Text)    – opcjonalnie: członkowie rodziny Steam, po przecinku –
  *                              SteamID64 albo nazwa z adresu profilu /id/NAZWA/
  *   ALLOWED_ORIGIN (Text)    – opcjonalnie, domyślnie https://filmowybb-create.github.io
+ *   GG_DEALS_KEY   (Secret)  – opcjonalnie: klucz API GG.deals (inaczej aplikacja wysyła swój)
+ *
+ * Ceny: GET /?gg=APPID,APPID… zwraca odpowiedź API GG.deals (region pl).
  */
 const API = 'https://api.steampowered.com';
 async function steam(path, params, key) {
@@ -51,7 +54,7 @@ export default {
     const cors = {
       'Access-Control-Allow-Origin': allowed,
       'Access-Control-Allow-Methods': 'GET, OPTIONS',
-      'Access-Control-Allow-Headers': 'X-Token',
+      'Access-Control-Allow-Headers': 'X-Token, X-GG-Key',
       'Access-Control-Max-Age': '86400',
       'Vary': 'Origin',
     };
@@ -60,6 +63,16 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     if (req.method !== 'GET') return json({ error: 'Tylko GET' }, 405);
     if (!env.APP_TOKEN || req.headers.get('X-Token') !== env.APP_TOKEN) return json({ error: 'Zły token aplikacji' }, 401);
+    const url = new URL(req.url);
+    if (url.searchParams.has('gg')) {
+      const ids = url.searchParams.get('gg').split(',').filter(x => /^\d+$/.test(x)).slice(0, 100);
+      const key = env.GG_DEALS_KEY || req.headers.get('X-GG-Key');
+      if (!ids.length || !key) return json({ error: 'Brak identyfikatorów gier albo klucza GG.deals' }, 400);
+      const r = await fetch(`https://api.gg.deals/v1/prices/by-steam-app-id/?ids=${ids.join(',')}&region=pl&key=${encodeURIComponent(key)}`, { headers: { 'User-Agent': 'polka-gier' } });
+      const body = await r.json().catch(() => null);
+      if (!r.ok || !body) return json({ error: (body && body.data && body.data.message) || 'GG.deals zwrócił błąd ' + r.status }, 502);
+      return json(body);
+    }
     if (!env.STEAM_API_KEY || !env.STEAM_ID) return json({ error: 'Brak STEAM_API_KEY lub STEAM_ID w ustawieniach Workera' }, 500);
 
     try {
