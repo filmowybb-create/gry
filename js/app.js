@@ -367,12 +367,14 @@ async function refreshTop(src) {
         if (r.ok && j && j.items && j.items.length) items = j.items.map(x => ({ name: x.name, score: x.score, year: ((x.date || '').match(/\d{4}/) || [''])[0], mcSlug: x.slug, via: 'mc' }));
       } catch (_) { }
     }
-    if (src === 'mc' && !items.length) {
+    if (src === 'mc') {
+      if (!items.length) {
       const key = Store.steam.rawgKey; if (!key) throw new Error('potrzebny klucz RAWG (Import → Oceny z RAWG)');
       toast('Worker nie odczytał Metacritic (stary kod?) – używam danych Metacritic z RAWG');
       for (let p = 1; p <= 3 && items.length < 100; p++) {
         const j = await rawgGet(`games?ordering=-metacritic&metacritic=1,100&page_size=40&page=${p}`, key);
         (j.results || []).forEach(m => { if (m.metacritic && !items.some(x => x.rid === m.id)) items.push({ name: m.name, score: m.metacritic, year: (m.released || '').slice(0, 4), rid: m.id, slug: m.slug, img: m.background_image || '', genres: (m.genres || []).map(x => x.name), plats: (m.parent_platforms || []).map(x => x.platform.name) }); });
+      }
       }
     } else if (src === 'rawg') {
       // RAWG nie udostępnia w API swojej listy „All time top”, więc liczymy ją tak samo jak serwis: popularne gry (najczęściej dodawane) z najwyższą oceną graczy
