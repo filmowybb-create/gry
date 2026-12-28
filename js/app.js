@@ -21,7 +21,7 @@ const days = (a, b) => { const x = pd(a), y = pd(b) || pd(today()); return x ? M
 const fmt = s => { const d = pd(s); return d ? d.getDate() + ' ' + MON[d.getMonth()] + ' ' + d.getFullYear() : ''; };
 const col = p => 'var(' + (PF[p] || '--inna') + ')';
 const cover = g => g.steamAppId ? `<img loading="lazy" alt="" src="https://cdn.cloudflare.steamstatic.com/steam/apps/${encodeURIComponent(g.steamAppId)}/header.jpg" onerror="this.remove()">`
-  : g.cover && /^https:\/\/(img\.gg\.deals|media\.rawg\.io)\//.test(g.cover) ? `<img loading="lazy" alt="" src="${esc(g.cover)}" onerror="this.remove()">` : '';
+  : g.cover && /^https:\/\/(img\.gg\.deals|media\.rawg\.io|images\.gog(-statics)?\.com|[\w-]+\.epicgames\.com|cdn\d\.unrealengine\.com)\//.test(g.cover) ? `<img loading="lazy" alt="" src="${esc(g.cover)}" onerror="this.remove()">` : '';
 const infoLine = g => {
   const sc = g.scores || {}, h = g.hltb || {}, parts = [];
   if (sc.meta) parts.push(`<span title="Metascore">MC ${esc(sc.meta)}</span>`);
@@ -1656,7 +1656,7 @@ function mergePlan(mainId, ids) {
     const opt = Object.entries(o.pt || {});
     for (const [k, v] of opt) n.pt[k] = Math.max(n.pt[k] || 0, v);
     if (!opt.length && o.hours) n.pt['inne:' + o.platform] = Math.max(n.pt['inne:' + o.platform] || 0, o.hours);
-    for (const f of ['steamAppId', 'cover', 'rawg', 'hltb', 'ggSlug', 'rating', 'achievements', 'achSteam', 'achGog', 'gogId', 'familyOwner']) if (n[f] == null && o[f] != null) n[f] = o[f];
+    for (const f of ['steamAppId', 'cover', 'rawg', 'hltb', 'ggSlug', 'rating', 'achievements', 'achSteam', 'achGog', 'gogId', 'epicId', 'familyOwner']) if (n[f] == null && o[f] != null) n[f] = o[f];
     for (const [k, v] of Object.entries(o.scores || {})) if (n.scores[k] == null && v != null) n.scores[k] = v;
     if (o.lastPlayed && o.lastPlayed > (n.lastPlayed || '')) n.lastPlayed = o.lastPlayed;
     if (!n.started && o.started) n.started = o.started;
@@ -1937,6 +1937,90 @@ async function steamAchievements() {
   finally { achBusy = false; }
 }
 
+// dopasowanie „luźne” dla importów ze sklepów: gdy dokładny tytuł nie pasuje, ignoruje dopiski wydań (Ultimate Edition, GOTY…) – tylko przy jednym kandydacie
+function looseIndex(all) { const m = new Map(); for (const [id, g] of all) { const k = edKey(g.title); if (k.length > 2) (m.get(k) || m.set(k, []).get(k)).push(id); } return m; }
+const looseMatch = (li, t) => { const c = li.get(edKey(t)) || []; return c.length === 1 ? c[0] : null; };
+
+/* ---------- Epic (bezpośrednio, przez Workera; token tylko w Workerze) ---------- */
+const EPIC_LOGIN = 'https://www.epicgames.com/id/login?redirectUrl=' + encodeURIComponent('https://www.epicgames.com/id/api/redirect?clientId=34a02cf8f4414e29b15921876da36f9a&responseType=code');
+function epicConnect(msg) {
+  openDlg(`<h2>Połącz Epic Games</h2>
+    ${msg ? `<p class="mut">${esc(msg)}</p>` : ''}
+    <ol style="padding-left:20px;margin:8px 0">
+      <li><a href="${EPIC_LOGIN}" target="_blank" rel="noopener">Otwórz logowanie Epic Games</a> i zaloguj się (oficjalna strona Epic – hasło wpisujesz tylko tam).</li>
+      <li>Po zalogowaniu zobaczysz stronę z tekstem w nawiasach klamrowych, np. <code>{"redirectUrl":…,"authorizationCode":"…"}</code>. <b>Skopiuj cały ten tekst</b> (albo samą wartość authorizationCode) i wklej poniżej.</li>
+    </ol>
+    <div class="f"><label class="w">Tekst ze strony Epic<input id="epUrl" type="text" autocomplete="off" placeholder='{"authorizationCode":"…"}'></label></div>
+    <p class="mut" style="font-size:13px">Kod jest jednorazowy i ważny kilka minut. Worker wymieni go na token i zachowa go tylko u siebie (magazyn KV w Cloudflare) – do aplikacji i na Dysk nie trafia. Token służy wyłącznie do odczytu biblioteki i czasu gry. Epic co jakiś czas unieważnia takie logowanie – wtedy aplikacja poprosi o ponowne połączenie.</p>
+    <div class="dbtn"><button id="ecX">Anuluj</button><button class="pri" id="ecGo">Połącz</button></div>`);
+  $('ecX').onclick = closeDlg;
+  $('ecGo').onclick = async () => {
+    const v = $('epUrl').value.trim(), code = (v.match(/"authorizationCode"\s*:\s*"([a-f0-9]+)"/i) || [])[1] || (/^[a-f0-9]{20,}$/i.test(v) ? v : '');
+    if (!code) { toast(/"authorizationCode"\s*:\s*null/.test(v) ? 'Strona Epic nie pokazała kodu – zaloguj się najpierw, potem otwórz link jeszcze raz' : 'Wklej tekst ze strony Epic – musi zawierać authorizationCode'); return; }
+    $('ecGo').disabled = true; $('ecGo').textContent = 'Łączę…';
+    try { const r = await wk('epicauth', { method: 'POST', body: JSON.stringify({ code }) }); if (!r.ok) throw new Error(r.j.error || 'błąd ' + r.status); toast('Epic połączony'); epicImport(); }
+    catch (e) { $('ecGo').disabled = false; $('ecGo').textContent = 'Połącz'; toast('Epic: ' + e.message); }
+  };
+}
+async function epicImport() {
+  const fail = m => { openDlg(`<h2>Import z Epic</h2><p>${esc(m)}</p><div class="dbtn"><span></span><button id="x">Zamknij</button></div>`); $('x').onclick = closeDlg; };
+  openDlg(`<h2>Import z Epic</h2><p id="epProg">Pobieram bibliotekę i czas gry z Epic…</p>`);
+  let r;
+  try { r = await wk('epic=1'); } catch (e) { return fail(e.message); }
+  if (r.j.needLogin) return epicConnect(/wygasło/.test(r.j.error || '') ? r.j.error : '');
+  if (!r.ok) return fail(r.j.error || 'Worker: błąd ' + r.status);
+  // tytuły z katalogu Epic (zapamiętywane, żeby nie pytać za każdym razem)
+  const cache = { ...(Store.settings.epicNames || {}) }, recs = r.j.games || [];
+  const need = recs.filter(x => !cache[x.ns + ':' + x.id]);
+  for (let i = 0; i < need.length; i += 40) {
+    if ($('epProg')) $('epProg').textContent = `Pobieram tytuły gier z Epic: ${Math.min(i + 40, need.length)} z ${need.length}…`;
+    try { const q = await wk('epicnames=' + need.slice(i, i + 40).map(x => x.ns + ':' + x.id).join(',')); if (q.ok) Object.assign(cache, q.j.names || {}); } catch (_) { }
+  }
+  Store.setSettings({ epicNames: cache });
+  const games = [], seen = new Set();
+  for (const x of recs) {
+    const c = cache[x.ns + ':' + x.id]; if (c && c.dlc) continue;
+    const title = (c && c.title) || x.sandbox || x.app; if (seen.has(x.app)) continue; seen.add(x.app);
+    games.push({ app: x.app, title, img: (c && c.img) || '', minutes: x.minutes || 0 });
+  }
+  const all = Store.list(), byEpic = new Map(all.filter(([, g]) => g.epicId).map(([id, g]) => [g.epicId, id])), idx = titleIndex(all), li = looseIndex(all), IG = ignoredSet();
+  const upd = [], fresh = []; let skip = 0;
+  for (const s of games) {
+    const h = Math.round(s.minutes / 6) / 10, id = byEpic.get(s.app) || matchTitle(idx, s.title, 'PC') || looseMatch(li, s.title);
+    if (id) {
+      const g = Store.get(id), n = addPt({ ...g, epicId: s.app }, 'epic', h);
+      n.stores = [...new Set([...storesOf(g), 'Epic'])];
+      if (!g.cover && s.img) n.cover = s.img;
+      if (JSON.stringify(n) !== JSON.stringify(g)) upd.push([id, n]);
+    } else if (IG.has({ title: s.title, plat: 'PC' })) skip++;
+    else fresh.push({ ...s, name: s.title, h });
+  }
+  fresh.sort((a, b) => b.minutes - a.minutes || a.name.localeCompare(b.name, 'pl'));
+  const played = games.filter(s => s.minutes > 0).length;
+  openDlg(`<h2>Import z Epic${r.j.user ? ' · ' + esc(r.j.user) : ''}</h2>
+    <p>Na Epic masz <b>${games.length}</b> gier${played ? `, w ${played} grałeś` : ''}. ${upd.length ? `Na półce zaktualizuję <b>${upd.length}</b> (sklep Epic, czas gry). ` : ''}${fresh.length ? `Nowe gry: <b>${fresh.length}</b>.` : 'Nie masz nowych gier.'}</p>${ignNote(skip)}
+    ${fresh.length ? `<div class="acts"><button data-s="all">Zaznacz wszystkie</button><button data-s="none">Odznacz</button><button data-s="played">Tylko grane</button></div>
+    <div class="imp">${fresh.map((s, i) => `<label><input type="checkbox" data-i="${i}" checked><span class="t">${esc(s.name)}</span><span class="h">${s.minutes ? esc(s.h + ' h') : 'nie grane'}</span></label>`).join('')}</div>
+    <div class="f" style="margin-top:12px"><label>Status nowych gier<select id="eSt">${Object.entries(ST).map(([k, l]) => `<option value="${k}">${l} – ${ST_HINT[k]}</option>`).join('')}</select></label></div>` : ''}
+    <div class="dbtn"><button id="eOut" class="ghost">Odłącz Epic</button><span><button id="eX">Anuluj</button><button class="pri" id="eGo">Zapisz</button></span></div>`);
+  const boxes = () => [...$('dlg').querySelectorAll('.imp input')];
+  const label = () => { const k = boxes().filter(b => b.checked).length; $('eGo').textContent = k ? `Importuj ${k} ${plural(k)}` : upd.length ? 'Zapisz zmiany' : 'Zamknij'; };
+  $('dlg').addEventListener('change', label);
+  $('dlg').querySelectorAll('[data-s]').forEach(b => b.onclick = () => { boxes().forEach(x => x.checked = b.dataset.s === 'all' || (b.dataset.s === 'played' && fresh[x.dataset.i].minutes > 0)); label(); });
+  label();
+  $('eX').onclick = closeDlg;
+  $('eOut').onclick = async () => { if (!confirm('Odłączyć Epic? Worker usunie zapisany token.')) return; try { await wk('epicout', { method: 'POST', body: '{}' }); toast('Epic odłączony'); } catch (e) { toast('Epic: ' + e.message); } closeDlg(); };
+  $('eGo').onclick = () => {
+    const status = $('eSt') ? $('eSt').value : 'backlog';
+    const add = boxes().filter(b => b.checked).map(b => fresh[b.dataset.i]).map(s => [Store.newId() + 'e', {
+      title: s.name, platform: 'PC', format: 'Cyfrowa', status, epicId: s.app, stores: ['Epic'], hours: s.h || null, pt: s.h ? { epic: s.h } : {}, added: today(), source: 'epic', ...(s.img ? { cover: s.img } : {}),
+    }]);
+    if (upd.length || add.length) Store.putMany([...upd, ...add]);
+    closeDlg();
+    if (upd.length || add.length) toast(`Epic: dodano ${add.length}, zaktualizowano ${upd.length}`);
+  };
+}
+
 /* ---------- GOG (bezpośrednio, przez Workera; token tylko w Workerze) ---------- */
 const GOG_LOGIN = 'https://auth.gog.com/auth?client_id=46899977096215655&redirect_uri=' + encodeURIComponent('https://embed.gog.com/on_login_success?origin=client') + '&response_type=code&layout=client2';
 const wk = async (q, opt = {}) => {
@@ -1971,12 +2055,12 @@ async function gogImport() {
   if (r.j.needLogin) return gogConnect(r.status === 401 && /wygasło/.test(r.j.error || '') ? r.j.error : '');
   if (!r.ok) { openDlg(`<h2>Import z GOG</h2><p>${esc(r.j.error || 'Worker: błąd ' + r.status)}</p><div class="dbtn"><span></span><button id="x">Zamknij</button></div>`); $('x').onclick = closeDlg; return; }
   const games = r.j.games || [], all = Store.list();
-  const byGog = new Map(all.filter(([, g]) => g.gogId).map(([id, g]) => [String(g.gogId), id])), idx = titleIndex(all), IG = ignoredSet();
+  const byGog = new Map(all.filter(([, g]) => g.gogId).map(([id, g]) => [String(g.gogId), id])), idx = titleIndex(all), li = looseIndex(all), IG = ignoredSet();
   const achOf = a => a == null ? null : Array.isArray(a) ? [a.filter(Boolean).length, a.length] : typeof a === 'object' ? [a.unlocked ?? a.achieved ?? 0, a.total ?? a.count ?? 0] : typeof a === 'number' ? ['pct', a] : null;
   const upd = [], fresh = []; let skip = 0;
   for (const s of games) {
     if (!s || !s.title) continue;
-    const h = Math.round((s.minutes || 0) / 6) / 10, id = byGog.get(String(s.id)) || matchTitle(idx, s.title, 'PC');
+    const h = Math.round((s.minutes || 0) / 6) / 10, id = byGog.get(String(s.id)) || matchTitle(idx, s.title, 'PC') || looseMatch(li, s.title);
     if (id) {
       const g = Store.get(id); let n = addPt({ ...g, gogId: s.id }, 'gog', h);
       n.stores = [...new Set([...storesOf(g), 'GOG'])];
@@ -2236,10 +2320,10 @@ $('addBtn').onclick = () => gameForm();
 $('setBtn').onclick = settings;
 $('steamBtn').onclick = () => {
   openDlg(`<h2>Import</h2><p>Skąd chcesz pobrać gry?</p>
-    <div class="acts"><button class="pri" id="imSteam">Steam (z godzinami i rodziną)</button><button class="pri" id="imGog">GOG (bezpośrednio)</button><button class="pri" id="imGg">GG.deals / Exophase (zakładka)</button><button class="pri" id="imRw">Oceny z RAWG</button></div>
+    <div class="acts"><button class="pri" id="imSteam">Steam (z godzinami i rodziną)</button><button class="pri" id="imGog">GOG (bezpośrednio)</button><button class="pri" id="imEpic">Epic (bezpośrednio)</button><button class="pri" id="imGg">GG.deals / Exophase (zakładka)</button><button class="pri" id="imRw">Oceny z RAWG</button></div>
     <p class="mut" style="font-size:14px">GG.deals: wszystkie sklepy, statusy, czas gry z GOG, oceny i HowLongToBeat. Exophase: czas gry ze Switcha, Xboxa i innych platform oraz data ostatniej gry. RAWG: Metascore, ocena graczy i gatunki dla całej półki w kilka minut.</p>
     <div class="dbtn"><span></span><button id="imX">Anuluj</button></div>`);
-  $('imSteam').onclick = steamImport; $('imGog').onclick = gogImport; $('imGg').onclick = ggPaste; $('imRw').onclick = rawgFetch; $('imX').onclick = closeDlg;
+  $('imSteam').onclick = steamImport; $('imGog').onclick = gogImport; $('imEpic').onclick = epicImport; $('imGg').onclick = ggPaste; $('imRw').onclick = rawgFetch; $('imX').onclick = closeDlg;
 };
 document.body.addEventListener('click', e => {
   const b = e.target.closest('[data-a]');

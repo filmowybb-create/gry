@@ -19,6 +19,7 @@
  *   POST /?gogauth  {code}  – jednorazowo: wymienia kod z logowania GOG na token (token zostaje w KV, nie wraca do aplikacji)
  *   GET  /?gog=1            – gry z GOG, czas gry, osiągnięcia, ostatnia gra
  *   POST /?gogout           – usuwa token GOG z KV
+ * Epic (też KV): POST /?epicauth {code} · GET /?epic=1 (gry + czas gry) · GET /?epicnames=ns:id,… (tytuły, do 40) · POST /?epicout
  * Osiągnięcia Steam: GET /?ach=APPID,APPID… (do 40) → {data:{appid:[zdobyte,wszystkie]}}.
  * Steam App ID po tytule: GET /?steamsearch=tytuł → {items:[{id,name}]}.
  * Top 100 OpenCritic: GET /?octop=1 → {items:[{id,name,slug,score,date}]}.
@@ -121,6 +122,58 @@ export default {
       const r = await fetch(`https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(term)}&l=english&cc=pl`);
       const body = await r.json().catch(() => null);
       return json({ items: ((body && body.items) || []).filter(x => x.type === 'app').slice(0, 10).map(x => ({ id: x.id, name: x.name })) });
+    }
+    // ---------- Epic (logowanie jak Epic Games Launcher; token tylko w KV Workera) ----------
+    if (['epicauth', 'epicout', 'epic', 'epicnames'].some(k => url.searchParams.has(k))) {
+      if (!env.KV) return json({ error: 'Worker nie ma magazynu KV (Settings → Bindings → KV namespace, nazwa zmiennej: KV)' }, 500);
+      const OAUTH = 'https://account-public-service-prod03.ol.epicgames.com/account/api/oauth/token';
+      const BASIC = 'Basic ' + btoa('34a02cf8f4414e29b15921876da36f9a:daafbccc737745039dffe53d94fc76cf');
+      const tokenReq = body => fetch(OAUTH, { method: 'POST', headers: { Authorization: BASIC, 'Content-Type': 'application/x-www-form-urlencoded' }, body });
+      if (url.searchParams.has('epicout')) { await env.KV.delete('epic'); return json({ ok: true }); }
+      if (url.searchParams.has('epicauth')) {
+        const b = await req.json().catch(() => ({})), code = String(b.code || '').trim();
+        if (!/^[a-f0-9]{20,}$/i.test(code)) return json({ error: 'To nie wygląda na kod z logowania Epic (authorizationCode)' }, 400);
+        const r = await tokenReq(`grant_type=authorization_code&code=${encodeURIComponent(code)}&token_type=eg1`);
+        const t = await r.json().catch(() => null);
+        if (!r.ok || !t || !t.refresh_token) return json({ error: 'Epic nie przyjął kodu (' + ((t && t.errorMessage) || r.status) + ') – kod jest ważny kilka minut, zaloguj się jeszcze raz' }, 400);
+        await env.KV.put('epic', JSON.stringify({ refresh: t.refresh_token, account: t.account_id, name: t.displayName || '' }));
+        return json({ ok: true });
+      }
+      const saved = JSON.parse(await env.KV.get('epic') || 'null');
+      if (!saved) return json({ error: 'Epic nie jest połączony', needLogin: true }, 401);
+      const tr = await tokenReq(`grant_type=refresh_token&refresh_token=${encodeURIComponent(saved.refresh)}&token_type=eg1`);
+      const tk = await tr.json().catch(() => null);
+      if (!tr.ok || !tk || !tk.access_token) { await env.KV.delete('epic'); return json({ error: 'Logowanie Epic wygasło – połącz konto jeszcze raz', needLogin: true }, 401); }
+      await env.KV.put('epic', JSON.stringify({ refresh: tk.refresh_token || saved.refresh, account: tk.account_id || saved.account, name: tk.displayName || saved.name }));
+      const H = { Authorization: 'Bearer ' + tk.access_token };
+      if (url.searchParams.has('epicnames')) {
+        const ids = url.searchParams.get('epicnames').split(',').map(x => x.split(':')).filter(x => x.length === 2 && /^[\w-]+$/.test(x[0]) && /^\w+$/.test(x[1])).slice(0, 40), names = {};
+        await Promise.all(ids.map(async ([ns, id]) => {
+          try {
+            const r = await fetch(`https://catalog-public-service-prod06.ol.epicgames.com/catalog/api/shared/namespace/${ns}/bulk/items?id=${id}&includeDLCDetails=true&includeMainGameDetails=true&country=PL&locale=pl`, { headers: H });
+            const b = await r.json().catch(() => null), it = b && b[id];
+            if (it) names[ns + ':' + id] = { title: it.title, dlc: !!(it.mainGameItem || (it.categories || []).some(c => /addons|dlc/i.test(c.path))), img: ((it.keyImages || []).find(k => /DieselGameBoxTall|OfferImageWide|DieselGameBox/.test(k.type)) || {}).url || '' };
+          } catch (_) { }
+        }));
+        return json({ names });
+      }
+      const recs = [];
+      let cursor = '';
+      for (let i = 0; i < 20; i++) {
+        const r = await fetch(`https://library-service.live.use1a.on.epicgames.com/library/api/public/items?includeMetadata=true${cursor ? '&cursor=' + encodeURIComponent(cursor) : ''}`, { headers: H });
+        const b = await r.json().catch(() => null);
+        if (!r.ok || !b) return json({ error: 'Epic nie zwrócił biblioteki (' + r.status + ')' }, 502);
+        (b.records || []).forEach(x => { if (x.namespace !== 'ue' && x.appName && x.recordType !== 'DLC') recs.push({ ns: x.namespace, id: x.catalogItemId, app: x.appName, sandbox: x.sandboxName || '' }); });
+        cursor = b.responseMetadata && b.responseMetadata.nextCursor;
+        if (!cursor) break;
+      }
+      let play = {};
+      try {
+        const r = await fetch(`https://library-service.live.use1a.on.epicgames.com/library/api/public/playtime/account/${saved.account}/all`, { headers: H });
+        const b = await r.json().catch(() => null);
+        if (Array.isArray(b)) b.forEach(x => { play[x.artifactId] = (play[x.artifactId] || 0) + (x.totalTime || 0); });
+      } catch (_) { }
+      return json({ user: saved.name, games: recs.map(x => ({ ...x, minutes: Math.round((play[x.app] || 0) / 60) })) });
     }
     // ---------- GOG (logowanie jak GOG Galaxy; token tylko w KV Workera) ----------
     const GOG_ID = '46899977096215655', GOG_SECRET = '9d85c43b1482497dbbce61f6e4aa173a433796eeae2ca8c5f6129f2dc4de46d9', GOG_REDIR = 'https://embed.gog.com/on_login_success?origin=client';
