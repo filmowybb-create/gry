@@ -21,7 +21,7 @@ const days = (a, b) => { const x = pd(a), y = pd(b) || pd(today()); return x ? M
 const fmt = s => { const d = pd(s); return d ? d.getDate() + ' ' + MON[d.getMonth()] + ' ' + d.getFullYear() : ''; };
 const col = p => 'var(' + (PF[p] || '--inna') + ')';
 const cover = g => g.steamAppId ? `<img loading="lazy" alt="" src="https://cdn.cloudflare.steamstatic.com/steam/apps/${encodeURIComponent(g.steamAppId)}/header.jpg" onerror="this.remove()">`
-  : g.cover && /^https:\/\/(img\.gg\.deals|media\.rawg\.io|images\.gog(-statics)?\.com|[\w-]+\.epicgames\.com|cdn\d\.unrealengine\.com)\//.test(g.cover) ? `<img loading="lazy" alt="" src="${esc(g.cover)}" onerror="this.remove()">` : '';
+  : g.cover && /^https:\/\/(img\.gg\.deals|media\.rawg\.io|images\.gog(-statics)?\.com|[\w-]+\.epicgames\.com|cdn\d\.unrealengine\.com|store-images\.s-microsoft\.com|images-eds(-ssl)?\.xboxlive\.com)\//.test(g.cover) ? `<img loading="lazy" alt="" src="${esc(g.cover)}" onerror="this.remove()">` : '';
 const infoLine = g => {
   const sc = g.scores || {}, h = g.hltb || {}, parts = [];
   if (sc.meta) parts.push(`<span title="Metascore">MC ${esc(sc.meta)}</span>`);
@@ -1318,7 +1318,7 @@ function details(g) {
   const ptE = Object.entries(g.pt || {}).filter(([, v]) => v);
   if (ptE.length) rows.push(['Czas gry wg źródeł', ptE.map(([k, v]) => (PTL[k] || k) + ' ' + v + ' h').join(', ') + (g.hoursManual ? ' (na półce: wpisane ręcznie)' : '')]);
   if (g.lastPlayed) rows.push(['Ostatnio grane', fmt(g.lastPlayed)]);
-  const achs = [g.achSteam && g.achSteam[1] ? `Steam ${g.achSteam[0]} / ${g.achSteam[1]}${g.achSteam[0] === g.achSteam[1] ? ' 🏆' : ''}` : '', g.achGog ? (g.achGog[0] === 'pct' ? `GOG ${Math.round(g.achGog[1])}%` : g.achGog[1] ? `GOG ${g.achGog[0]} / ${g.achGog[1]}` : '') : '', g.achievements ? `${g.achSteam && g.achSteam[1] ? 'Exophase ' : ''}${g.achievements[0]} / ${g.achievements[1]}` : ''].filter(Boolean);
+  const achs = [g.achSteam && g.achSteam[1] ? `Steam ${g.achSteam[0]} / ${g.achSteam[1]}${g.achSteam[0] === g.achSteam[1] ? ' 🏆' : ''}` : '', g.achXbox && g.achXbox[1] ? `Xbox ${g.achXbox[0]} / ${g.achXbox[1]} (${g.achXbox[2]}/${g.achXbox[3]} G)` : '', g.achGog ? (g.achGog[0] === 'pct' ? `GOG ${Math.round(g.achGog[1])}%` : g.achGog[1] ? `GOG ${g.achGog[0]} / ${g.achGog[1]}` : '') : '', g.achievements ? `${g.achSteam && g.achSteam[1] ? 'Exophase ' : ''}${g.achievements[0]} / ${g.achievements[1]}` : ''].filter(Boolean);
   if (achs.length) rows.push(['Osiągnięcia', achs.join(' · ')]);
   if (g.ggTags && g.ggTags.length) rows.push(['Tagi GG.deals', g.ggTags.join(', ')]);
   const rw = g.rawg || {};
@@ -1656,7 +1656,7 @@ function mergePlan(mainId, ids) {
     const opt = Object.entries(o.pt || {});
     for (const [k, v] of opt) n.pt[k] = Math.max(n.pt[k] || 0, v);
     if (!opt.length && o.hours) n.pt['inne:' + o.platform] = Math.max(n.pt['inne:' + o.platform] || 0, o.hours);
-    for (const f of ['steamAppId', 'cover', 'rawg', 'hltb', 'ggSlug', 'rating', 'achievements', 'achSteam', 'achGog', 'gogId', 'epicId', 'familyOwner']) if (n[f] == null && o[f] != null) n[f] = o[f];
+    for (const f of ['steamAppId', 'cover', 'rawg', 'hltb', 'ggSlug', 'rating', 'achievements', 'achSteam', 'achGog', 'gogId', 'epicId', 'xboxId', 'achXbox', 'familyOwner']) if (n[f] == null && o[f] != null) n[f] = o[f];
     for (const [k, v] of Object.entries(o.scores || {})) if (n.scores[k] == null && v != null) n.scores[k] = v;
     if (o.lastPlayed && o.lastPlayed > (n.lastPlayed || '')) n.lastPlayed = o.lastPlayed;
     if (!n.started && o.started) n.started = o.started;
@@ -1940,6 +1940,78 @@ async function steamAchievements() {
 // dopasowanie „luźne” dla importów ze sklepów: gdy dokładny tytuł nie pasuje, ignoruje dopiski wydań (Ultimate Edition, GOTY…) – tylko przy jednym kandydacie
 function looseIndex(all) { const m = new Map(); for (const [id, g] of all) { const k = edKey(g.title); if (k.length > 2) (m.get(k) || m.set(k, []).get(k)).push(id); } return m; }
 const looseMatch = (li, t) => { const c = li.get(edKey(t)) || []; return c.length === 1 ? c[0] : null; };
+
+/* ---------- Xbox (bezpośrednio, przez Workera; token tylko w Workerze) ---------- */
+const XBOX_LOGIN = 'https://login.live.com/oauth20_authorize.srf?client_id=000000004C12AE6F&redirect_uri=' + encodeURIComponent('https://login.live.com/oauth20_desktop.srf') + '&response_type=code&scope=' + encodeURIComponent('service::user.auth.xboxlive.com::MBI_SSL') + '&display=touch&locale=pl';
+function xboxConnect(msg) {
+  openDlg(`<h2>Połącz Xbox</h2>
+    ${msg ? `<p class="mut">${esc(msg)}</p>` : ''}
+    <ol style="padding-left:20px;margin:8px 0">
+      <li><a href="${XBOX_LOGIN}" target="_blank" rel="noopener">Otwórz logowanie Microsoft</a> i zaloguj się kontem, którego używasz na Xboksie (oficjalna strona Microsoft – hasło wpisujesz tylko tam). Jeśli zapyta o zgodę dla aplikacji Xbox, zaakceptuj.</li>
+      <li>Po zalogowaniu otworzy się pusta strona. <b>Skopiuj cały adres z paska przeglądarki</b> (zaczyna się od <code>https://login.live.com/oauth20_desktop.srf?code=</code>) i wklej poniżej.</li>
+    </ol>
+    <div class="f"><label class="w">Adres po zalogowaniu<input id="xbUrl" type="text" autocomplete="off" placeholder="https://login.live.com/oauth20_desktop.srf?code=…"></label></div>
+    <p class="mut" style="font-size:13px">Kod jest jednorazowy i ważny kilka minut. Worker wymieni go na token i zachowa go tylko u siebie (magazyn KV w Cloudflare) – do aplikacji i na Dysk nie trafia. Token służy wyłącznie do odczytu historii gier, czasu gry i osiągnięć. Dostęp odbierzesz przyciskiem „Odłącz Xbox” albo na account.microsoft.com → Prywatność → Aplikacje i usługi.</p>
+    <div class="dbtn"><button id="xcX">Anuluj</button><button class="pri" id="xcGo">Połącz</button></div>`);
+  $('xcX').onclick = closeDlg;
+  $('xcGo').onclick = async () => {
+    const v = $('xbUrl').value.trim(), code = decodeURIComponent((v.match(/[?&]code=([^&#\s]+)/) || [])[1] || '') || (/^M\.[\w.!*$-]{10,}$/.test(v) ? v : '');
+    if (!code) { toast(/error=/.test(v) ? 'Microsoft zwrócił błąd logowania – spróbuj jeszcze raz' : 'Wklej cały adres po zalogowaniu – musi zawierać „code=”'); return; }
+    $('xcGo').disabled = true; $('xcGo').textContent = 'Łączę…';
+    try { const r = await wk('xboxauth', { method: 'POST', body: JSON.stringify({ code }) }); if (!r.ok) throw new Error(r.j.error || 'błąd ' + r.status); toast('Xbox połączony'); xboxImport(); }
+    catch (e) { $('xcGo').disabled = false; $('xcGo').textContent = 'Połącz'; toast('Xbox: ' + e.message); }
+  };
+}
+async function xboxImport() {
+  const fail = m => { openDlg(`<h2>Import z Xbox</h2><p>${esc(m)}</p><div class="dbtn"><span></span><button id="x">Zamknij</button></div>`); $('x').onclick = closeDlg; };
+  openDlg(`<h2>Import z Xbox</h2><p>Pobieram historię gier z Xbox…</p>`);
+  let r;
+  try { r = await wk('xbox=1'); } catch (e) { return fail(e.message); }
+  if (r.j.needLogin) return xboxConnect(/wygasło/.test(r.j.error || '') ? r.j.error : '');
+  if (!r.ok) return fail(r.j.error || 'Worker: błąd ' + r.status);
+  const games = (r.j.games || []).filter(s => s.title), all = Store.list();
+  const byX = new Map(all.filter(([, g]) => g.xboxId).map(([id, g]) => [String(g.xboxId), id])), idx = titleIndex(all), li = looseIndex(all), IG = ignoredSet();
+  const pfOf = s => s.devices.some(d => /Xbox/i.test(d)) ? 'Xbox Series X' : 'PC';
+  const upd = [], fresh = []; let skip = 0;
+  for (const s of games) {
+    const h = Math.round((s.minutes || 0) / 6) / 10, pf = pfOf(s), id = byX.get(String(s.id)) || matchTitle(idx, s.title, pf) || looseMatch(li, s.title);
+    if (id) {
+      const g = Store.get(id); let n = addPt({ ...g, xboxId: s.id }, 'xbox', h);
+      n.stores = [...new Set([...storesOf(g), 'Microsoft Store'])];
+      if (pf !== 'PC' && !platsOf(g).includes(pf)) n.platforms = [...platsOf(g), pf];
+      if (s.last && (!g.lastPlayed || s.last.slice(0, 10) > g.lastPlayed)) n.lastPlayed = s.last.slice(0, 10);
+      if (s.ach && s.ach[1]) n.achXbox = s.ach;
+      if (!g.cover && s.img) n.cover = s.img;
+      if (JSON.stringify(n) !== JSON.stringify(g)) upd.push([id, n]);
+    } else if (IG.has({ title: s.title, plat: pf })) skip++;
+    else fresh.push({ ...s, name: s.title, h, pf });
+  }
+  fresh.sort((a, b) => (b.minutes || 0) - (a.minutes || 0) || (b.last || '').localeCompare(a.last || ''));
+  openDlg(`<h2>Import z Xbox${r.j.user ? ' · ' + esc(r.j.user) : ''}</h2>
+    <p>Xbox pamięta <b>${games.length}</b> gier, w które grałeś (konsola i PC). ${upd.length ? `Na półce zaktualizuję <b>${upd.length}</b> (czas gry, ostatnia gra, osiągnięcia i gamerscore). ` : ''}${fresh.length ? `Nowe gry: <b>${fresh.length}</b>.` : 'Nie ma nowych gier.'}</p>${ignNote(skip)}
+    <p class="mut" style="font-size:13px">Xbox udostępnia historię granych gier, a nie listę kupionych – gry, których nigdy nie uruchomiłeś, tu się nie pojawią.</p>
+    ${fresh.length ? `<div class="acts"><button data-s="all">Zaznacz wszystkie</button><button data-s="none">Odznacz</button><button data-s="played">Tylko z czasem gry</button></div>
+    <div class="imp">${fresh.map((s, i) => `<label><input type="checkbox" data-i="${i}" checked><span class="t">${esc(s.name)}</span><span class="h">${esc([PF_SHORT[s.pf] || s.pf, s.minutes ? s.h + ' h' : '', s.ach && s.ach[1] ? s.ach[0] + '/' + s.ach[1] + ' osiągn.' : ''].filter(Boolean).join(' · '))}</span></label>`).join('')}</div>
+    <div class="f" style="margin-top:12px"><label>Status nowych gier<select id="xSt">${Object.entries(ST).map(([k, l]) => `<option value="${k}">${l} – ${ST_HINT[k]}</option>`).join('')}</select></label></div>` : ''}
+    <div class="dbtn"><button id="xOut" class="ghost">Odłącz Xbox</button><span><button id="xX">Anuluj</button><button class="pri" id="xGo">Zapisz</button></span></div>`);
+  const boxes = () => [...$('dlg').querySelectorAll('.imp input')];
+  const label = () => { const k = boxes().filter(b => b.checked).length; $('xGo').textContent = k ? `Importuj ${k} ${plural(k)}` : upd.length ? 'Zapisz zmiany' : 'Zamknij'; };
+  $('dlg').addEventListener('change', label);
+  $('dlg').querySelectorAll('[data-s]').forEach(b => b.onclick = () => { boxes().forEach(x => x.checked = b.dataset.s === 'all' || (b.dataset.s === 'played' && fresh[x.dataset.i].minutes > 0)); label(); });
+  label();
+  $('xX').onclick = closeDlg;
+  $('xOut').onclick = async () => { if (!confirm('Odłączyć Xbox? Worker usunie zapisany token.')) return; try { await wk('xboxout', { method: 'POST', body: '{}' }); toast('Xbox odłączony'); } catch (e) { toast('Xbox: ' + e.message); } closeDlg(); };
+  $('xGo').onclick = () => {
+    const status = $('xSt') ? $('xSt').value : 'backlog';
+    const add = boxes().filter(b => b.checked).map(b => fresh[b.dataset.i]).map(s => [Store.newId() + 'x', {
+      title: s.name, platform: s.pf, format: 'Cyfrowa', status, xboxId: s.id, stores: ['Microsoft Store'], hours: s.h || null, pt: s.h ? { xbox: s.h } : {}, added: today(), source: 'xbox',
+      ...(s.img ? { cover: s.img } : {}), ...(s.last ? { lastPlayed: s.last.slice(0, 10) } : {}), ...(s.ach && s.ach[1] ? { achXbox: s.ach } : {}),
+    }]);
+    if (upd.length || add.length) Store.putMany([...upd, ...add]);
+    closeDlg();
+    if (upd.length || add.length) toast(`Xbox: dodano ${add.length}, zaktualizowano ${upd.length}`);
+  };
+}
 
 /* ---------- Epic (bezpośrednio, przez Workera; token tylko w Workerze) ---------- */
 const EPIC_LOGIN = 'https://www.epicgames.com/id/login?redirectUrl=' + encodeURIComponent('https://www.epicgames.com/id/api/redirect?clientId=34a02cf8f4414e29b15921876da36f9a&responseType=code');
@@ -2321,10 +2393,10 @@ $('addBtn').onclick = () => gameForm();
 $('setBtn').onclick = settings;
 $('steamBtn').onclick = () => {
   openDlg(`<h2>Import</h2><p>Skąd chcesz pobrać gry?</p>
-    <div class="acts"><button class="pri" id="imSteam">Steam (z godzinami i rodziną)</button><button class="pri" id="imGog">GOG (bezpośrednio)</button><button class="pri" id="imEpic">Epic (bezpośrednio)</button><button class="pri" id="imGg">GG.deals / Exophase (zakładka)</button><button class="pri" id="imRw">Oceny z RAWG</button></div>
+    <div class="acts"><button class="pri" id="imSteam">Steam (z godzinami i rodziną)</button><button class="pri" id="imGog">GOG (bezpośrednio)</button><button class="pri" id="imEpic">Epic (bezpośrednio)</button><button class="pri" id="imXbox">Xbox (bezpośrednio)</button><button class="pri" id="imGg">GG.deals / Exophase (zakładka)</button><button class="pri" id="imRw">Oceny z RAWG</button></div>
     <p class="mut" style="font-size:14px">GG.deals: wszystkie sklepy, statusy, czas gry z GOG, oceny i HowLongToBeat. Exophase: czas gry ze Switcha, Xboxa i innych platform oraz data ostatniej gry. RAWG: Metascore, ocena graczy i gatunki dla całej półki w kilka minut.</p>
     <div class="dbtn"><span></span><button id="imX">Anuluj</button></div>`);
-  $('imSteam').onclick = steamImport; $('imGog').onclick = gogImport; $('imEpic').onclick = epicImport; $('imGg').onclick = ggPaste; $('imRw').onclick = rawgFetch; $('imX').onclick = closeDlg;
+  $('imSteam').onclick = steamImport; $('imGog').onclick = gogImport; $('imEpic').onclick = epicImport; $('imXbox').onclick = xboxImport; $('imGg').onclick = ggPaste; $('imRw').onclick = rawgFetch; $('imX').onclick = closeDlg;
 };
 document.body.addEventListener('click', e => {
   const b = e.target.closest('[data-a]');

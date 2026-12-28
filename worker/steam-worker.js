@@ -20,6 +20,7 @@
  *   GET  /?gog=1            – gry z GOG, czas gry, osiągnięcia, ostatnia gra
  *   POST /?gogout           – usuwa token GOG z KV
  * Epic (też KV): POST /?epicauth {code} · GET /?epic=1 (gry + czas gry) · GET /?epicnames=ns:id,… (tytuły, do 40) · POST /?epicout
+ * Xbox (też KV): POST /?xboxauth {code} · GET /?xbox=1 (grane gry, czas gry, osiągnięcia, ostatnia gra) · POST /?xboxout
  * Osiągnięcia Steam: GET /?ach=APPID,APPID… (do 40) → {data:{appid:[zdobyte,wszystkie]}}.
  * Steam App ID po tytule: GET /?steamsearch=tytuł → {items:[{id,name}]}.
  * Top 100 OpenCritic: GET /?octop=1 → {items:[{id,name,slug,score,date}]}.
@@ -122,6 +123,58 @@ export default {
       const r = await fetch(`https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(term)}&l=english&cc=pl`);
       const body = await r.json().catch(() => null);
       return json({ items: ((body && body.items) || []).filter(x => x.type === 'app').slice(0, 10).map(x => ({ id: x.id, name: x.name })) });
+    }
+    // ---------- Xbox (logowanie kontem Microsoft jak aplikacje Xbox; token tylko w KV Workera) ----------
+    if (['xboxauth', 'xboxout', 'xbox'].some(k => url.searchParams.has(k))) {
+      if (!env.KV) return json({ error: 'Worker nie ma magazynu KV (Settings → Bindings → KV namespace, nazwa zmiennej: KV)' }, 500);
+      const CID = '000000004C12AE6F', REDIR = 'https://login.live.com/oauth20_desktop.srf', SCOPE = 'service::user.auth.xboxlive.com::MBI_SSL';
+      const live = body => fetch('https://login.live.com/oauth20_token.srf', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body });
+      if (url.searchParams.has('xboxout')) { await env.KV.delete('xbox'); return json({ ok: true }); }
+      if (url.searchParams.has('xboxauth')) {
+        const b = await req.json().catch(() => ({})), code = String(b.code || '').trim();
+        if (!/^[\w.!*$-]{10,}$/.test(code)) return json({ error: 'To nie wygląda na kod z logowania Microsoft' }, 400);
+        const r = await live(`client_id=${CID}&code=${encodeURIComponent(code)}&grant_type=authorization_code&redirect_uri=${encodeURIComponent(REDIR)}&scope=${encodeURIComponent(SCOPE)}`);
+        const t = await r.json().catch(() => null);
+        if (!r.ok || !t || !t.refresh_token) return json({ error: 'Microsoft nie przyjął kodu (' + ((t && t.error_description) || r.status) + ') – kod jest ważny kilka minut, zaloguj się jeszcze raz' }, 400);
+        await env.KV.put('xbox', JSON.stringify({ refresh: t.refresh_token }));
+        return json({ ok: true });
+      }
+      const saved = JSON.parse(await env.KV.get('xbox') || 'null');
+      if (!saved) return json({ error: 'Xbox nie jest połączony', needLogin: true }, 401);
+      const tr = await live(`client_id=${CID}&refresh_token=${encodeURIComponent(saved.refresh)}&grant_type=refresh_token&redirect_uri=${encodeURIComponent(REDIR)}&scope=${encodeURIComponent(SCOPE)}`);
+      const tk = await tr.json().catch(() => null);
+      if (!tr.ok || !tk || !tk.access_token) { await env.KV.delete('xbox'); return json({ error: 'Logowanie Microsoft wygasło – połącz konto jeszcze raz', needLogin: true }, 401); }
+      await env.KV.put('xbox', JSON.stringify({ refresh: tk.refresh_token || saved.refresh }));
+      const J = { 'Content-Type': 'application/json', 'x-xbl-contract-version': '1' };
+      const ur = await fetch('https://user.auth.xboxlive.com/user/authenticate', { method: 'POST', headers: J, body: JSON.stringify({ RelyingParty: 'http://auth.xboxlive.com', TokenType: 'JWT', Properties: { AuthMethod: 'RPS', SiteName: 'user.auth.xboxlive.com', RpsTicket: tk.access_token } }) });
+      const ut = await ur.json().catch(() => null);
+      if (!ur.ok || !ut || !ut.Token) return json({ error: 'Xbox Live nie przyjął logowania (' + ur.status + ')' }, 502);
+      const xr = await fetch('https://xsts.auth.xboxlive.com/xsts/authorize', { method: 'POST', headers: J, body: JSON.stringify({ RelyingParty: 'http://xboxlive.com', TokenType: 'JWT', Properties: { UserTokens: [ut.Token], SandboxId: 'RETAIL' } }) });
+      const xt = await xr.json().catch(() => null);
+      if (!xr.ok || !xt || !xt.Token) return json({ error: 'Xbox Live odmówił dostępu (' + ((xt && xt.XErr) || xr.status) + ')' + (xt && xt.XErr === 2148916233 ? ' – to konto Microsoft nie ma profilu Xbox' : '') }, 502);
+      const claim = (xt.DisplayClaims && xt.DisplayClaims.xui && xt.DisplayClaims.xui[0]) || {}, AUTH = `XBL3.0 x=${claim.uhs};${xt.Token}`;
+      let xuid = claim.xid, gamertag = claim.gtg || '';
+      if (!xuid) {
+        const pr = await fetch('https://profile.xboxlive.com/users/me/profile/settings?settings=Gamertag', { headers: { Authorization: AUTH, 'x-xbl-contract-version': '3' } });
+        const pb = await pr.json().catch(() => null), u = pb && pb.profileUsers && pb.profileUsers[0];
+        if (u) { xuid = u.id; gamertag = ((u.settings || [])[0] || {}).value || gamertag; }
+      }
+      if (!xuid) return json({ error: 'Nie udało się odczytać identyfikatora konta Xbox' }, 502);
+      const hr = await fetch(`https://titlehub.xboxlive.com/users/xuid(${xuid})/titles/titlehistory/decoration/achievement,image,detail`, { headers: { Authorization: AUTH, 'x-xbl-contract-version': '2', 'Accept-Language': 'pl-PL' } });
+      const hb = await hr.json().catch(() => null);
+      if (!hr.ok || !hb) return json({ error: 'Xbox nie zwrócił historii gier (' + hr.status + ')' }, 502);
+      const titles = (hb.titles || []).filter(t => t.type === 'Game' && (t.devices || []).some(d => /Xbox|PC|Win32/i.test(d)));
+      const mins = {};
+      for (let i = 0; i < titles.length; i += 100) {
+        try {
+          const sr = await fetch('https://userstats.xboxlive.com/batch', { method: 'POST', headers: { Authorization: AUTH, 'x-xbl-contract-version': '2', 'Content-Type': 'application/json' },
+            body: JSON.stringify({ arrangebyfield: 'xuid', xuids: [xuid], stats: titles.slice(i, i + 100).map(t => ({ name: 'MinutesPlayed', titleid: t.titleId })) }) });
+          const sb = await sr.json().catch(() => null), st = sb && sb.statlistscollection && sb.statlistscollection[0] && sb.statlistscollection[0].stats;
+          (st || []).forEach(x => { if (x.value) mins[x.titleid] = +x.value; });
+        } catch (_) { }
+      }
+      return json({ user: gamertag, games: titles.map(t => ({ id: t.titleId, title: t.name, devices: t.devices || [], img: t.displayImage || '', last: (t.titleHistory && t.titleHistory.lastTimePlayed) || '',
+        ach: t.achievement ? [t.achievement.currentAchievements || 0, t.achievement.totalAchievements || 0, t.achievement.currentGamerscore || 0, t.achievement.totalGamerscore || 0] : null, minutes: mins[t.titleId] || 0 })) });
     }
     // ---------- Epic (logowanie jak Epic Games Launcher; token tylko w KV Workera) ----------
     if (['epicauth', 'epicout', 'epic', 'epicnames'].some(k => url.searchParams.has(k))) {
