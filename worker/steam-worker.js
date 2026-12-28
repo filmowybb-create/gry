@@ -17,6 +17,7 @@
  * Ceny: GET /?gg=APPID,APPID… zwraca odpowiedź API GG.deals (region pl).
  * Steam App ID po tytule: GET /?steamsearch=tytuł → {items:[{id,name}]}.
  * Top 100 OpenCritic: GET /?octop=1 → {items:[{id,name,slug,score,date}]}.
+ * Top 100 IGDB:       GET /?igdbtop=1 → wymaga sekretów IGDB_CLIENT_ID i IGDB_CLIENT_SECRET (aplikacja Twitch).
  */
 const API = 'https://api.steampowered.com';
 async function steam(path, params, key) {
@@ -66,6 +67,17 @@ export default {
     if (req.method !== 'GET') return json({ error: 'Tylko GET' }, 405);
     if (!env.APP_TOKEN || req.headers.get('X-Token') !== env.APP_TOKEN) return json({ error: 'Zły token aplikacji' }, 401);
     const url = new URL(req.url);
+    if (url.searchParams.has('igdbtop')) {
+      if (!env.IGDB_CLIENT_ID || !env.IGDB_CLIENT_SECRET) return json({ error: 'Worker nie ma kluczy IGDB (IGDB_CLIENT_ID i IGDB_CLIENT_SECRET)' }, 400);
+      const t = await fetch(`https://id.twitch.tv/oauth2/token?client_id=${encodeURIComponent(env.IGDB_CLIENT_ID)}&client_secret=${encodeURIComponent(env.IGDB_CLIENT_SECRET)}&grant_type=client_credentials`, { method: 'POST' });
+      const tok = await t.json().catch(() => null);
+      if (!t.ok || !tok || !tok.access_token) return json({ error: 'Twitch odrzucił klucze IGDB (' + t.status + ')' }, 502);
+      const q = 'fields name,slug,total_rating,total_rating_count,first_release_date,platforms.abbreviation,genres.name; where total_rating != null & total_rating_count >= 100 & version_parent = null & parent_game = null; sort total_rating desc; limit 100;';
+      const r = await fetch('https://api.igdb.com/v4/games', { method: 'POST', headers: { 'Client-ID': env.IGDB_CLIENT_ID, 'Authorization': 'Bearer ' + tok.access_token, 'Accept': 'application/json', 'Content-Type': 'text/plain' }, body: q });
+      const body = await r.json().catch(() => null);
+      if (!r.ok || !Array.isArray(body)) return json({ error: 'IGDB zwrócił błąd ' + r.status + (body && body[0] && body[0].title ? ': ' + body[0].title : '') }, 502);
+      return json({ items: body.map(g => ({ id: g.id, slug: g.slug, name: g.name, score: g.total_rating, ts: g.first_release_date || 0, date: '', plats: (g.platforms || []).map(p => p.abbreviation).filter(Boolean).join(', '), genres: (g.genres || []).map(x => x.name).join(', ') })) });
+    }
     if (url.searchParams.has('octop')) {
       // lista „Best Games of All Time” ze strony OpenCritic (5 stron po 20 gier)
       const items = [], dec = s => s.replace(/&amp;/g, '&').replace(/&#39;|&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();
