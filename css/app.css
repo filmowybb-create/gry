@@ -579,3 +579,15 @@ button.why{border:0;min-height:0;font-weight:500;cursor:pointer;font-size:12px;p
 
 .tlist li.umon{display:block;background:transparent;border:0;padding:14px 4px 4px;font-weight:700;color:var(--mut);text-transform:capitalize}
 .tlist .uimg{width:46px;height:30px;border-radius:6px;overflow:hidden;background:var(--soft);position:relative}.tlist .uimg img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.sthead{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.sthead h2{flex:1 1 auto;margin:0}
+.sthead .btn{white-space:nowrap;text-decoration:none}
+.sthead select{width:auto;min-width:92px;flex:0 0 auto}
+@media (max-width:640px){
+  .sthead h2{flex-basis:100%}
+  .sthead .btn{flex:1 1 0;min-width:0;text-align:center;padding-left:8px;padding-right:8px;font-size:13px;overflow:hidden;text-overflow:ellipsis}
+}
+.sthead .sm{display:none}
+@media (max-width:640px){.sthead .lg{display:none}.sthead .sm{display:inline}.sthead .btn{font-size:14px}}
+@media (max-width:640px){.sthead .btn{flex:1 1 auto;overflow:visible;padding-left:10px;padding-right:10px}.sthead select{min-width:84px}}
+@media (max-width:640px){.sthead h2{flex:1 1 auto}.sthead select{order:1}.sthead .btn{order:2;flex:1 1 40%}}
