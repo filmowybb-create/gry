@@ -369,7 +369,7 @@ async function refreshTop(src) {
       let r; try { r = await fetch(`${W.workerUrl}/?octop=1`, { headers: { 'X-Token': W.token || '' } }); } catch (_) { throw new Error('Worker ma stary kod – wklej nowy z worker/steam-worker.js'); }
       const j = await r.json().catch(() => null);
       if (!r.ok || !j || !j.items) throw new Error((j && j.error) || 'Worker: błąd ' + r.status + ' (czy ma nowy kod?)');
-      items = j.items.map(x => ({ name: x.name, score: Math.round(x.score), year: (x.date || '').slice(0, 4), oid: x.id, url: x.id ? `https://opencritic.com/game/${x.id}/${x.slug || '-'}` : '' }));
+      items = j.items.filter(x => x.score != null).map(x => ({ name: x.name, score: Math.round(x.score), year: ((x.date || '').match(/\d{4}/) || [''])[0], oid: x.id, url: x.id ? `https://opencritic.com/game/${x.id}/${x.slug || '-'}` : '', plats: (x.plats || '').split(',').map(t => t.trim()).filter(Boolean), genres: (x.genres || '').split(',').map(t => t.trim()).filter(Boolean) }));
     }
     items = items.slice(0, 100);
     if (!items.length) throw new Error('pusta lista');

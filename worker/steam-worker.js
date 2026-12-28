@@ -67,14 +67,21 @@ export default {
     if (!env.APP_TOKEN || req.headers.get('X-Token') !== env.APP_TOKEN) return json({ error: 'Zły token aplikacji' }, 401);
     const url = new URL(req.url);
     if (url.searchParams.has('octop')) {
-      const items = [], H = { 'Origin': 'https://opencritic.com', 'Referer': 'https://opencritic.com/', 'User-Agent': 'Mozilla/5.0 (polka-gier)', 'Accept': 'application/json' };
-      for (let skip = 0; skip < 100; skip += 20) {
-        const r = await fetch(`https://api.opencritic.com/api/game?platforms=all&time=all&sort=score&order=desc&skip=${skip}`, { headers: H });
-        const body = await r.json().catch(() => null);
-        if (!r.ok || !Array.isArray(body)) return json({ error: 'OpenCritic odrzucił zapytanie (' + r.status + ')' }, 502);
-        body.forEach(g => items.push({ id: g.id, name: g.name, slug: g.url && g.url.split('/').pop() || '', score: g.topCriticScore, date: g.firstReleaseDate || '' }));
-        if (body.length < 20) break;
+      // lista „Best Games of All Time” ze strony OpenCritic (5 stron po 20 gier)
+      const items = [], dec = s => s.replace(/&amp;/g, '&').replace(/&#39;|&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();
+      for (let page = 1; page <= 5; page++) {
+        const r = await fetch(`https://opencritic.com/browse/all/all-time/score?page=${page}`, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36', 'Accept': 'text/html', 'Accept-Language': 'en' } });
+        if (!r.ok) return json({ error: 'OpenCritic zwrócił błąd ' + r.status }, 502);
+        const html = await r.text(), rows = html.split('game-row align-items-center').slice(1);
+        for (const p of rows) {
+          const sc = p.match(/inner-orb[^>]*>\s*(\d+)/), gm = p.match(/class="game-name[^"]*"[^>]*>\s*<a[^>]*href="\/game\/(\d+)\/([^"]+)"[^>]*>([^<]+)</);
+          if (!gm) continue;
+          const pf = p.match(/class="platforms[^"]*"[^>]*>([^<]*)</), ge = p.match(/class="genres[^"]*"[^>]*>([^<]*)</), dt = p.match(/first-release-date[^"]*"[^>]*>\s*<span[^>]*>([^<]+)</);
+          items.push({ id: +gm[1], slug: gm[2], name: dec(gm[3]), score: sc ? +sc[1] : null, date: dt ? dec(dt[1]) : '', plats: pf ? dec(pf[1]) : '', genres: ge ? dec(ge[1]) : '' });
+        }
+        if (rows.length < 20) break;
       }
+      if (!items.length) return json({ error: 'Nie udało się odczytać listy z OpenCritic' }, 502);
       return json({ items });
     }
     if (url.searchParams.has('steamsearch')) {
