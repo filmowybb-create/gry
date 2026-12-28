@@ -34,6 +34,8 @@ const storesOf = g => Array.isArray(g.stores) ? g.stores : g.steamAppId && g.for
 const plural = n => n === 1 ? 'grę' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'gry' : 'gier';
 const norm = t => String(t || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[™®©]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 
+// klucz tytułu do dopasowań: bez dopisków platformy i bez „The” na początku
+const tkey = t => norm(ggClean(t)).replace(/^the /, '');
 const stLabel = (s, text) => `<span class="st" style="--sc:var(--s-${esc(s)})">${esc(text || ST[s] || s)}</span>`;
 const initials = t => String(t || '?').replace(/[^\p{L}\p{N} ]/gu, '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
 const thumb = g => `<span class="ph">${esc(initials(g.title))}</span>${cover(g)}`;
@@ -128,7 +130,7 @@ function applyGgGame(d) {
   const sum = [det.hltb && det.hltb.main ? 'HLTB ' + det.hltb.main + ' h' : '', det.meta ? 'MC ' + det.meta : '', det.oc ? 'OC ' + det.oc : ''].filter(Boolean).join(', ') || 'brak ocen i HLTB na GG.deals';
   const all = Store.list();
   let hit = all.find(([, g]) => g.ggSlug === d.slug);
-  if (!hit) { const k = norm(ggClean(d.title || '')); hit = all.find(([, g]) => norm(ggClean(g.title)) === k); }
+  if (!hit) { const k = tkey((d.title || '')); hit = all.find(([, g]) => tkey((g.title)) === k); }
   if (hit) {
     const [id, g] = hit;
     Store.put(id, patch(g));
@@ -409,7 +411,7 @@ function renderTop() {
   const DESC = { mc: 'Metacritic: lista „Best Games of All Time” z metacritic.com, pobiera ją Twój Worker (potrzebny nowy kod Workera); bez niego – dane Metacritic z RAWG.', oc: 'OpenCritic: lista „Best Games of All Time”; pobiera ją Twój Worker (potrzebny nowy kod Workera).', rawg: 'RAWG: 250 popularnych gier z najwyższą oceną graczy RAWG (z 1000 najczęściej dodawanych, min. 300 ocen; potrzebny klucz RAWG, pobieranie trwa kilkanaście sekund).' };
   if (!T) { out.innerHTML = head + `<div class="empty">Kliknij „Pobierz listę”. ${DESC[topSrc]}</div>`; return; }
   const all = Store.list(), idx = titleIndex(all), byRawg = new Map(all.filter(([, g]) => (g.rawg || {}).id).map(([id, g]) => [g.rawg.id, id]));
-  const rows = T.items.map((x, i) => { const c = (x.rid && byRawg.get(x.rid)) || matchTitle(idx, x.name, null) || ((idx.get(norm(ggClean(x.name))) || [])[0] || [])[0] || null; return { x, i, id: c, g: c ? Store.get(c) : null }; });
+  const rows = T.items.map((x, i) => { const c = (x.rid && byRawg.get(x.rid)) || matchTitle(idx, x.name, null) || ((idx.get(tkey((x.name))) || [])[0] || [])[0] || null; return { x, i, id: c, g: c ? Store.get(c) : null }; });
   const own = rows.filter(r => r.g && r.g.status !== 'wish'), fin = own.filter(r => FINISHED.includes(r.g.status)), bl = own.filter(r => r.g.status === 'backlog'), wl = rows.filter(r => r.g && r.g.status === 'wish');
   const F = { all: r => true, own: r => r.g && r.g.status !== 'wish', miss: r => !r.g || r.g.status === 'wish', done: r => r.g && FINISHED.includes(r.g.status), bl: r => r.g && r.g.status === 'backlog' };
   const chips = [['all', 'Wszystkie', rows.length], ['own', 'Mam', own.length], ['done', 'Ukończone', fin.length], ['bl', 'W backlogu', bl.length], ['miss', 'Nie mam', rows.length - own.length]];
@@ -432,7 +434,7 @@ $('topOut').addEventListener('click', e => {
 /* ---------- Porządki w backlogu ---------- */
 const JUNK = /\b(demo|playtest|beta|test server|public test|soundtrack|ost|dlc|season pass|expansion pass|benchmark|dedicated server|sdk|editor|trial|prologue)\b/i;
 const EDITION = /\b(digital|deluxe|complete|definitive|ultimate|gold|premium|enhanced|anniversary|goty|game of the year|director s cut|directors cut|standard|special|collectors?|legendary|royal|remastered|classic)\b|\b(edition|wydanie)\b|\b(19|20)\d\d\b/g;
-const edKey = t => norm(ggClean(t)).replace(EDITION, ' ').replace(/\s+/g, ' ').trim();
+const edKey = t => tkey((t)).replace(EDITION, ' ').replace(/\s+/g, ' ').trim();
 const cleanShown = {}, cleanDone = { n: 0 };
 function cleanGroups() {
   const all = Store.list().filter(([, g]) => g.status !== 'wish'), old = Date.now() - 2 * 365 * 864e5;
@@ -549,8 +551,8 @@ async function steamIdFromRawg(g) {
   if (W.workerUrl) {
     try {
       const r = await fetch(`${W.workerUrl}/?steamsearch=${encodeURIComponent(ggClean(g.title))}`, { headers: { 'X-Token': W.token || '' } });
-      const j = r.ok ? await r.json() : null, want = norm(ggClean(g.title));
-      const hit = j && (j.items || []).find(x => norm(ggClean(x.name)) === want);
+      const j = r.ok ? await r.json() : null, want = tkey((g.title));
+      const hit = j && (j.items || []).find(x => tkey((x.name)) === want);
       if (hit) return Number(hit.id);
     } catch (_) { }
   }
@@ -614,7 +616,7 @@ function ggKeySetup(after) {
 }
 // nowa gra na wishliście (np. z „Podobnych gier”)
 function addWish(m) {
-  const all = Store.list(), idx = titleIndex(all), c = idx.get(norm(ggClean(m.name)));
+  const all = Store.list(), idx = titleIndex(all), c = idx.get(tkey((m.name)));
   if (c && c.length) { toast(`„${m.name}” już jest w kolekcji`); return null; }
   const id = Store.newId();
   Store.put(id, { title: m.name, platform: 'PC', status: 'wish', added: today(), cover: m.background_image || '', ...(m.oc ? { scores: { oc: m.oc } } : {}), ...(m.id ? { rawg: { id: m.id, slug: m.slug, genres: (m.genres || []).map(x => x.name), tags: tagsOf(m), metacritic: m.metacritic || null, released: m.released || '', ts: Date.now() } } : {}) });
@@ -673,12 +675,12 @@ async function similarDlg(id) {
     } catch (e) { src.err = e.message; }
   }
   if (!$('simBody')) return;
-  const all = Store.list().filter(([x]) => x !== id), idx = titleIndex(all), me = norm(ggClean(g.title));
-  const ownedBy = m => { const c = idx.get(norm(ggClean(m.name))); return c && c.length ? c[0][0] : null; };
+  const all = Store.list().filter(([x]) => x !== id), idx = titleIndex(all), me = tkey((g.title));
+  const ownedBy = m => { const c = idx.get(tkey((m.name))); return c && c.length ? c[0][0] : null; };
   // 1) z kolekcji
   const rawgBoost = new Map();
   for (const m of src.cands) { const o = ownedBy(m); if (o) rawgBoost.set(o, src.series.has(m.id) ? 'z tej samej serii' : 'polecana przez RAWG'); }
-  const owned = all.filter(([, x]) => norm(ggClean(x.title)) !== me).map(([oid, x]) => {
+  const owned = all.filter(([, x]) => tkey((x.title)) !== me).map(([oid, x]) => {
     const r = simScore(src.tags, src.genres, (x.rawg || {}).tags || [], genresOf(x).map(v => v.toLowerCase()));
     const b = rawgBoost.get(oid); return { oid, x, ...r, s: r.s + (b ? (b.startsWith('z tej') ? 1.5 : 0.8) : 0), b };
   }).filter(o => o.s > 0.25).sort((a, b) => b.s - a.s || (qualOf(b.x) || 0) - (qualOf(a.x) || 0));
@@ -1316,7 +1318,7 @@ function details(g) {
   const ptE = Object.entries(g.pt || {}).filter(([, v]) => v);
   if (ptE.length) rows.push(['Czas gry wg źródeł', ptE.map(([k, v]) => (PTL[k] || k) + ' ' + v + ' h').join(', ') + (g.hoursManual ? ' (na półce: wpisane ręcznie)' : '')]);
   if (g.lastPlayed) rows.push(['Ostatnio grane', fmt(g.lastPlayed)]);
-  const achs = [g.achSteam && g.achSteam[1] ? `Steam ${g.achSteam[0]} / ${g.achSteam[1]}${g.achSteam[0] === g.achSteam[1] ? ' 🏆' : ''}` : '', g.achievements ? `${g.achSteam && g.achSteam[1] ? 'Exophase ' : ''}${g.achievements[0]} / ${g.achievements[1]}` : ''].filter(Boolean);
+  const achs = [g.achSteam && g.achSteam[1] ? `Steam ${g.achSteam[0]} / ${g.achSteam[1]}${g.achSteam[0] === g.achSteam[1] ? ' 🏆' : ''}` : '', g.achGog ? (g.achGog[0] === 'pct' ? `GOG ${Math.round(g.achGog[1])}%` : g.achGog[1] ? `GOG ${g.achGog[0]} / ${g.achGog[1]}` : '') : '', g.achievements ? `${g.achSteam && g.achSteam[1] ? 'Exophase ' : ''}${g.achievements[0]} / ${g.achievements[1]}` : ''].filter(Boolean);
   if (achs.length) rows.push(['Osiągnięcia', achs.join(' · ')]);
   if (g.ggTags && g.ggTags.length) rows.push(['Tagi GG.deals', g.ggTags.join(', ')]);
   const rw = g.rawg || {};
@@ -1602,7 +1604,7 @@ function addPt(g, src, h) {
 const pcLike = p => p === 'PC' || p === 'Xbox Series X' || p === 'GeForce Now';
 function titleIndex(all) {
   const m = new Map();
-  for (const [id, g] of all) { const k = norm(ggClean(g.title)); if (!m.has(k)) m.set(k, []); m.get(k).push([id, g]); }
+  for (const [id, g] of all) { const k = tkey((g.title)); if (!m.has(k)) m.set(k, []); m.get(k).push([id, g]); }
   return m;
 }
 // Gry usunięte przez użytkownika – importy ich nie dodają ponownie
@@ -1614,7 +1616,7 @@ function ignoredSet() {
 const ignNote = k => k ? `<p class="mut" style="font-size:14px">Pominąłem <b>${k}</b> ${k === 1 ? 'grę usuniętą' : 'gier usuniętych'} przez Ciebie z półki (Ustawienia → Usunięte gry).</p>` : '';
 // Ta sama gra = ten sam tytuł i ta sama platforma (PC i Xbox traktujemy jak jedną rodzinę, Switch osobno).
 function matchTitle(idx, title, platform) {
-  const c = idx.get(norm(ggClean(title))) || [];
+  const c = idx.get(tkey((title))) || [];
   const hit = c.find(([, g]) => platsOf(g).includes(platform)) || (pcLike(platform) && c.find(([, g]) => platsOf(g).some(pcLike)));
   return hit ? hit[0] : null;
 }
@@ -1638,8 +1640,8 @@ function repairDupHours(idx, out) {
 const ST_RANK = { playing: 6, ongoing: 5, maxed: 5, completed: 5, retired: 4, abandoned: 3, shelved: 2, backlog: 1 };
 const pickMain = list => list.slice().sort((a, b) => (ST_RANK[b[1].status] || 0) - (ST_RANK[a[1].status] || 0) || (b[1].hours || 0) - (a[1].hours || 0))[0][0];
 function siblings(id, g) {
-  const k = norm(ggClean(g.title));
-  return Store.list().filter(([x, o]) => x !== id && norm(ggClean(o.title)) === k);
+  const k = tkey((g.title));
+  return Store.list().filter(([x, o]) => x !== id && tkey((o.title)) === k);
 }
 // Zwraca [rekord po scaleniu, id do usunięcia, stan sprzed zmiany] – bez zapisu.
 function mergePlan(mainId, ids) {
@@ -1654,7 +1656,7 @@ function mergePlan(mainId, ids) {
     const opt = Object.entries(o.pt || {});
     for (const [k, v] of opt) n.pt[k] = Math.max(n.pt[k] || 0, v);
     if (!opt.length && o.hours) n.pt['inne:' + o.platform] = Math.max(n.pt['inne:' + o.platform] || 0, o.hours);
-    for (const f of ['steamAppId', 'cover', 'rawg', 'hltb', 'ggSlug', 'rating', 'achievements', 'achSteam', 'familyOwner']) if (n[f] == null && o[f] != null) n[f] = o[f];
+    for (const f of ['steamAppId', 'cover', 'rawg', 'hltb', 'ggSlug', 'rating', 'achievements', 'achSteam', 'achGog', 'gogId', 'familyOwner']) if (n[f] == null && o[f] != null) n[f] = o[f];
     for (const [k, v] of Object.entries(o.scores || {})) if (n.scores[k] == null && v != null) n.scores[k] = v;
     if (o.lastPlayed && o.lastPlayed > (n.lastPlayed || '')) n.lastPlayed = o.lastPlayed;
     if (!n.started && o.started) n.started = o.started;
@@ -1729,7 +1731,7 @@ function mergeAll() {
 // Dane pobierane bezpośrednio z przeglądarki (RAWG pozwala na CORS). Darmowy klucz: rawg.io/apidocs
 const RAWG_TTL = 90 * 864e5;
 function rawgPick(title, results, platform) {
-  const t = norm(ggClean(title));
+  const t = tkey((title));
   const fam = { 'PC': /pc|mac|linux/i, 'Xbox Series X': /xbox/i, 'Nintendo Switch 2': /nintendo|switch/i }[platform];
   let best = null, bestScore = 0;
   for (const r of results || []) {
@@ -1935,6 +1937,85 @@ async function steamAchievements() {
   finally { achBusy = false; }
 }
 
+/* ---------- GOG (bezpośrednio, przez Workera; token tylko w Workerze) ---------- */
+const GOG_LOGIN = 'https://auth.gog.com/auth?client_id=46899977096215655&redirect_uri=' + encodeURIComponent('https://embed.gog.com/on_login_success?origin=client') + '&response_type=code&layout=client2';
+const wk = async (q, opt = {}) => {
+  const W = Store.steam; if (!W.workerUrl) throw new Error('najpierw skonfiguruj Workera (Import → Steam)');
+  let r; try { r = await fetch(`${W.workerUrl}/?${q}`, { ...opt, headers: { 'X-Token': W.token || '', ...(opt.body ? { 'Content-Type': 'application/json' } : {}) } }); } catch (_) { throw new Error('Worker nie odpowiada albo ma stary kod – wklej nowy z worker/steam-worker.js'); }
+  const j = await r.json().catch(() => null);
+  return { ok: r.ok, status: r.status, j: j || {} };
+};
+function gogConnect(msg) {
+  openDlg(`<h2>Połącz GOG</h2>
+    ${msg ? `<p class="mut">${esc(msg)}</p>` : ''}
+    <ol style="padding-left:20px;margin:8px 0">
+      <li><a href="${GOG_LOGIN}" target="_blank" rel="noopener">Otwórz logowanie GOG</a> i zaloguj się na swoje konto (to oficjalna strona GOG – hasło wpisujesz tylko tam).</li>
+      <li>Po zalogowaniu otworzy się prawie pusta strona. <b>Skopiuj cały adres z paska przeglądarki</b> (zaczyna się od <code>https://embed.gog.com/on_login_success</code>) i wklej poniżej.</li>
+    </ol>
+    <div class="f"><label class="w">Adres po zalogowaniu<input id="gogUrl" type="text" autocomplete="off" placeholder="https://embed.gog.com/on_login_success?origin=client&code=…"></label></div>
+    <p class="mut" style="font-size:13px">Kod jest jednorazowy i ważny kilka minut. Worker wymieni go na token i zachowa go tylko u siebie (w magazynie KV w Cloudflare) – do aplikacji i na Dysk nie trafia. Token pozwala wyłącznie odczytać bibliotekę i statystyki. Dostęp odbierzesz przyciskiem „Odłącz GOG” albo zmieniając hasło GOG.</p>
+    <div class="dbtn"><button id="gcX">Anuluj</button><button class="pri" id="gcGo">Połącz</button></div>`);
+  $('gcX').onclick = closeDlg;
+  $('gcGo').onclick = async () => {
+    const v = $('gogUrl').value.trim(), code = (v.match(/[?&]code=([^&#\s]+)/) || [])[1] || (/^[\w-]{20,}$/.test(v) ? v : '');
+    if (!code) { toast('Wklej cały adres ze strony po zalogowaniu – musi zawierać „code=”'); return; }
+    $('gcGo').disabled = true; $('gcGo').textContent = 'Łączę…';
+    try { const r = await wk('gogauth', { method: 'POST', body: JSON.stringify({ code }) }); if (!r.ok) throw new Error(r.j.error || 'błąd ' + r.status); toast('GOG połączony'); gogImport(); }
+    catch (e) { $('gcGo').disabled = false; $('gcGo').textContent = 'Połącz'; toast('GOG: ' + e.message); }
+  };
+}
+async function gogImport() {
+  openDlg(`<h2>Import z GOG</h2><p>Pobieram bibliotekę i statystyki z GOG…</p>`);
+  let r;
+  try { r = await wk('gog=1'); } catch (e) { openDlg(`<h2>Import z GOG</h2><p>${esc(e.message)}</p><div class="dbtn"><span></span><button id="x">Zamknij</button></div>`); $('x').onclick = closeDlg; return; }
+  if (r.j.needLogin) return gogConnect(r.status === 401 && /wygasło/.test(r.j.error || '') ? r.j.error : '');
+  if (!r.ok) { openDlg(`<h2>Import z GOG</h2><p>${esc(r.j.error || 'Worker: błąd ' + r.status)}</p><div class="dbtn"><span></span><button id="x">Zamknij</button></div>`); $('x').onclick = closeDlg; return; }
+  const games = r.j.games || [], all = Store.list();
+  const byGog = new Map(all.filter(([, g]) => g.gogId).map(([id, g]) => [String(g.gogId), id])), idx = titleIndex(all), IG = ignoredSet();
+  const achOf = a => a == null ? null : Array.isArray(a) ? [a.filter(Boolean).length, a.length] : typeof a === 'object' ? [a.unlocked ?? a.achieved ?? 0, a.total ?? a.count ?? 0] : typeof a === 'number' ? ['pct', a] : null;
+  const upd = [], fresh = []; let skip = 0;
+  for (const s of games) {
+    if (!s || !s.title) continue;
+    const h = Math.round((s.minutes || 0) / 6) / 10, id = byGog.get(String(s.id)) || matchTitle(idx, s.title, 'PC');
+    if (id) {
+      const g = Store.get(id); let n = addPt({ ...g, gogId: s.id }, 'gog', h);
+      n.stores = [...new Set([...storesOf(g), 'GOG'])];
+      if (s.last && (!g.lastPlayed || s.last.slice(0, 10) > g.lastPlayed)) n.lastPlayed = s.last.slice(0, 10);
+      const a = achOf(s.ach); if (a) n.achGog = a;
+      if (!g.cover && s.image) n.cover = s.image;
+      if (JSON.stringify(n) !== JSON.stringify(g)) upd.push([id, n]);
+    } else if (IG.has({ title: s.title, plat: 'PC' })) skip++;
+    else fresh.push({ ...s, name: s.title, h });
+  }
+  fresh.sort((a, b) => (b.minutes || 0) - (a.minutes || 0) || a.name.localeCompare(b.name, 'pl'));
+  const played = games.filter(s => s.minutes > 0).length;
+  openDlg(`<h2>Import z GOG${r.j.user ? ' · ' + esc(r.j.user) : ''}</h2>
+    <p>Na GOG masz <b>${games.length}</b> gier${played ? `, w ${played} grałeś` : ''}. ${upd.length ? `Na półce zaktualizuję <b>${upd.length}</b> (sklep GOG, czas gry, ostatnia gra, osiągnięcia). ` : ''}${fresh.length ? `Nowe gry: <b>${fresh.length}</b>.` : 'Nie masz nowych gier.'}</p>${ignNote(skip)}
+    ${r.j.statsErr ? `<p class="mut" style="font-size:14px">⚠️ ${esc(r.j.statsErr)}. Lista gier zaimportuje się bez czasu gry.</p>` : ''}
+    ${fresh.length ? `<div class="acts"><button data-s="all">Zaznacz wszystkie</button><button data-s="none">Odznacz</button><button data-s="played">Tylko grane</button></div>
+    <div class="imp">${fresh.map((s, i) => `<label><input type="checkbox" data-i="${i}" checked><span class="t">${esc(s.name)}</span><span class="h">${s.minutes ? esc(s.h + ' h') : 'nie grane'}</span></label>`).join('')}</div>
+    <div class="f" style="margin-top:12px"><label>Status nowych gier<select id="gSt">${Object.entries(ST).map(([k, l]) => `<option value="${k}">${l} – ${ST_HINT[k]}</option>`).join('')}</select></label></div>` : ''}
+    <details style="margin-top:10px"><summary class="mut" style="font-size:13px">Dane techniczne (gdyby coś się nie zgadzało)</summary><pre style="white-space:pre-wrap;font-size:11px;max-height:160px;overflow:auto">${esc(JSON.stringify(r.j.sample || null, null, 1).slice(0, 1500))}</pre></details>
+    <div class="dbtn"><button id="gOut" class="ghost">Odłącz GOG</button><span><button id="gX">Anuluj</button><button class="pri" id="gGo">Zapisz</button></span></div>`);
+  const boxes = () => [...$('dlg').querySelectorAll('.imp input')];
+  const label = () => { const k = boxes().filter(b => b.checked).length; $('gGo').textContent = k ? `Importuj ${k} ${plural(k)}` : upd.length ? 'Zapisz zmiany' : 'Zamknij'; };
+  $('dlg').addEventListener('change', label);
+  $('dlg').querySelectorAll('[data-s]').forEach(b => b.onclick = () => { boxes().forEach(x => x.checked = b.dataset.s === 'all' || (b.dataset.s === 'played' && fresh[x.dataset.i].minutes > 0)); label(); });
+  label();
+  $('gX').onclick = closeDlg;
+  $('gOut').onclick = async () => { if (!confirm('Odłączyć GOG? Worker usunie zapisany token.')) return; try { await wk('gogout', { method: 'POST', body: '{}' }); toast('GOG odłączony'); } catch (e) { toast('GOG: ' + e.message); } closeDlg(); };
+  $('gGo').onclick = () => {
+    const status = $('gSt') ? $('gSt').value : 'backlog';
+    const add = boxes().filter(b => b.checked).map(b => fresh[b.dataset.i]).map(s => [Store.newId() + 'g' + s.id, {
+      title: s.name, platform: 'PC', format: 'Cyfrowa', status, gogId: s.id, stores: ['GOG'], hours: s.h || null, pt: s.h ? { gog: s.h } : {}, added: today(), source: 'gog',
+      ...(s.image ? { cover: s.image } : {}), ...(s.last ? { lastPlayed: s.last.slice(0, 10) } : {}), ...(achOf(s.ach) ? { achGog: achOf(s.ach) } : {}),
+    }]);
+    if (upd.length || add.length) Store.putMany([...upd, ...add]);
+    closeDlg();
+    if (upd.length || add.length) toast(`GOG: dodano ${add.length}, zaktualizowano ${upd.length}`);
+  };
+}
+
 /* ---------- GG.deals ---------- */
 const GG_STORE = { 'Steam': 'Steam', 'GOG': 'GOG', 'Epic Games Launcher': 'Epic', 'Prime Gaming': 'Amazon', 'Microsoft Store': 'Microsoft Store', 'Nintendo eShop': 'Nintendo eShop', 'Other': 'Inne' };
 const ggStore = s => GG_STORE[s] || s;
@@ -2064,7 +2145,7 @@ function exoPreview(rows) {
   // jedna gra może mieć kilka wpisów (np. Steam i GOG) – łączymy po tytule i platformie
   const groups = new Map();
   for (const r of rows) {
-    const plat = exoPlatform(r), k = norm(ggClean(r.title)) + '|' + (pcLike(plat) ? 'pc' : plat);
+    const plat = exoPlatform(r), k = tkey((r.title)) + '|' + (pcLike(plat) ? 'pc' : plat);
     if (!groups.has(k)) groups.set(k, { title: ggClean(r.title), plat, rows: [] });
     groups.get(k).rows.push(r);
   }
@@ -2155,10 +2236,10 @@ $('addBtn').onclick = () => gameForm();
 $('setBtn').onclick = settings;
 $('steamBtn').onclick = () => {
   openDlg(`<h2>Import</h2><p>Skąd chcesz pobrać gry?</p>
-    <div class="acts"><button class="pri" id="imSteam">Steam (z godzinami i rodziną)</button><button class="pri" id="imGg">GG.deals / Exophase (zakładka)</button><button class="pri" id="imRw">Oceny z RAWG</button></div>
+    <div class="acts"><button class="pri" id="imSteam">Steam (z godzinami i rodziną)</button><button class="pri" id="imGog">GOG (bezpośrednio)</button><button class="pri" id="imGg">GG.deals / Exophase (zakładka)</button><button class="pri" id="imRw">Oceny z RAWG</button></div>
     <p class="mut" style="font-size:14px">GG.deals: wszystkie sklepy, statusy, czas gry z GOG, oceny i HowLongToBeat. Exophase: czas gry ze Switcha, Xboxa i innych platform oraz data ostatniej gry. RAWG: Metascore, ocena graczy i gatunki dla całej półki w kilka minut.</p>
     <div class="dbtn"><span></span><button id="imX">Anuluj</button></div>`);
-  $('imSteam').onclick = steamImport; $('imGg').onclick = ggPaste; $('imRw').onclick = rawgFetch; $('imX').onclick = closeDlg;
+  $('imSteam').onclick = steamImport; $('imGog').onclick = gogImport; $('imGg').onclick = ggPaste; $('imRw').onclick = rawgFetch; $('imX').onclick = closeDlg;
 };
 document.body.addEventListener('click', e => {
   const b = e.target.closest('[data-a]');

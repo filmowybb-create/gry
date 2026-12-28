@@ -15,6 +15,10 @@
  *   GG_DEALS_KEY   (Secret)  – opcjonalnie: klucz API GG.deals (inaczej aplikacja wysyła swój)
  *
  * Ceny: GET /?gg=APPID,APPID… zwraca odpowiedź API GG.deals (region pl).
+ * GOG (wymaga magazynu KV podpiętego jako KV):
+ *   POST /?gogauth  {code}  – jednorazowo: wymienia kod z logowania GOG na token (token zostaje w KV, nie wraca do aplikacji)
+ *   GET  /?gog=1            – gry z GOG, czas gry, osiągnięcia, ostatnia gra
+ *   POST /?gogout           – usuwa token GOG z KV
  * Osiągnięcia Steam: GET /?ach=APPID,APPID… (do 40) → {data:{appid:[zdobyte,wszystkie]}}.
  * Steam App ID po tytule: GET /?steamsearch=tytuł → {items:[{id,name}]}.
  * Top 100 OpenCritic: GET /?octop=1 → {items:[{id,name,slug,score,date}]}.
@@ -57,15 +61,15 @@ export default {
     const allowed = env.ALLOWED_ORIGIN || 'https://filmowybb-create.github.io';
     const cors = {
       'Access-Control-Allow-Origin': allowed,
-      'Access-Control-Allow-Methods': 'GET, OPTIONS',
-      'Access-Control-Allow-Headers': 'X-Token, X-GG-Key',
+      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'X-Token, X-GG-Key, Content-Type',
       'Access-Control-Max-Age': '86400',
       'Vary': 'Origin',
     };
     const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
 
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
-    if (req.method !== 'GET') return json({ error: 'Tylko GET' }, 405);
+    if (req.method !== 'GET' && req.method !== 'POST') return json({ error: 'Tylko GET i POST' }, 405);
     if (!env.APP_TOKEN || req.headers.get('X-Token') !== env.APP_TOKEN) return json({ error: 'Zły token aplikacji' }, 401);
     const url = new URL(req.url);
     if (url.searchParams.has('mctop')) {
@@ -117,6 +121,59 @@ export default {
       const r = await fetch(`https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(term)}&l=english&cc=pl`);
       const body = await r.json().catch(() => null);
       return json({ items: ((body && body.items) || []).filter(x => x.type === 'app').slice(0, 10).map(x => ({ id: x.id, name: x.name })) });
+    }
+    // ---------- GOG (logowanie jak GOG Galaxy; token tylko w KV Workera) ----------
+    const GOG_ID = '46899977096215655', GOG_SECRET = '9d85c43b1482497dbbce61f6e4aa173a433796eeae2ca8c5f6129f2dc4de46d9', GOG_REDIR = 'https://embed.gog.com/on_login_success?origin=client';
+    if (url.searchParams.has('gogauth') || url.searchParams.has('gogout') || url.searchParams.has('gog')) {
+      if (!env.KV) return json({ error: 'Worker nie ma magazynu KV (Settings → Bindings → KV namespace, nazwa zmiennej: KV)' }, 500);
+      if (url.searchParams.has('gogout')) { await env.KV.delete('gog'); return json({ ok: true }); }
+      if (url.searchParams.has('gogauth')) {
+        const body = await req.json().catch(() => ({})), code = String(body.code || '').trim();
+        if (!/^[\w-]{20,}$/.test(code)) return json({ error: 'To nie wygląda na kod z logowania GOG' }, 400);
+        const r = await fetch(`https://auth.gog.com/token?client_id=${GOG_ID}&client_secret=${GOG_SECRET}&grant_type=authorization_code&code=${encodeURIComponent(code)}&redirect_uri=${encodeURIComponent(GOG_REDIR)}`);
+        const t = await r.json().catch(() => null);
+        if (!r.ok || !t || !t.refresh_token) return json({ error: 'GOG nie przyjął kodu (mógł wygasnąć – zaloguj się jeszcze raz)' }, 400);
+        await env.KV.put('gog', JSON.stringify({ refresh: t.refresh_token, user: t.user_id }));
+        return json({ ok: true });
+      }
+      const saved = JSON.parse(await env.KV.get('gog') || 'null');
+      if (!saved) return json({ error: 'GOG nie jest połączony – zaloguj się w aplikacji (Import → GOG)', needLogin: true }, 401);
+      const tr = await fetch(`https://auth.gog.com/token?client_id=${GOG_ID}&client_secret=${GOG_SECRET}&grant_type=refresh_token&refresh_token=${encodeURIComponent(saved.refresh)}`);
+      const tk = await tr.json().catch(() => null);
+      if (!tr.ok || !tk || !tk.access_token) { await env.KV.delete('gog'); return json({ error: 'Logowanie GOG wygasło – połącz konto jeszcze raz', needLogin: true }, 401); }
+      await env.KV.put('gog', JSON.stringify({ refresh: tk.refresh_token || saved.refresh, user: tk.user_id || saved.user }));
+      const H = { Authorization: 'Bearer ' + tk.access_token, 'User-Agent': 'polka-gier' };
+      // lista gier (po 100 na stronę)
+      const games = new Map();
+      for (let page = 1; page <= 20; page++) {
+        const r = await fetch(`https://embed.gog.com/account/getFilteredProducts?mediaType=1&sortBy=title&page=${page}`, { headers: H });
+        const b = await r.json().catch(() => null);
+        if (!r.ok || !b) return json({ error: 'GOG nie zwrócił listy gier (' + r.status + ')' }, 502);
+        (b.products || []).forEach(p => games.set(String(p.id), { id: p.id, title: p.title, slug: p.slug, image: p.image ? 'https:' + p.image + '_392.jpg' : '' }));
+        if (page >= (b.totalPages || 1)) break;
+      }
+      // czas gry i osiągnięcia ze statystyk profilu
+      let user = '', statsErr = '', sample = null;
+      try { const u = await fetch(`https://users.gog.com/users/${saved.user}`); const ub = await u.json(); user = ub.username || ''; } catch (_) { }
+      if (user) {
+        for (let page = 1; page <= 20; page++) {
+          const r = await fetch(`https://www.gog.com/u/${encodeURIComponent(user)}/games/stats?sort=recent_playtime&order=desc&page=${page}`, { headers: { ...H, Accept: 'application/json' } });
+          const b = await r.json().catch(() => null);
+          if (!r.ok || !b) { statsErr = 'GOG nie pokazał statystyk profilu (' + r.status + ') – ustaw w ustawieniach prywatności GOG profil jako publiczny'; break; }
+          const items = (b._embedded && b._embedded.items) || [];
+          if (!sample && items[0]) sample = items[0];
+          for (const it of items) {
+            const gid = String((it.game && it.game.id) || ''), st = it.stats ? (it.stats[saved.user] || Object.values(it.stats)[0]) : null;
+            if (!gid || !st) continue;
+            const g = games.get(gid) || { id: +gid, title: it.game.title, slug: it.game.url || '' };
+            g.minutes = st.playtime || 0; g.last = st.lastSession || ''; g.ach = st.achievements != null ? st.achievements : null;
+            if (it.game && it.game.achievementSupport != null) g.achSupport = it.game.achievementSupport;
+            games.set(gid, g);
+          }
+          if (page >= (b.pages || 1)) break;
+        }
+      } else statsErr = 'Nie udało się ustalić nazwy profilu GOG';
+      return json({ games: [...games.values()], user, statsErr, sample });
     }
     if (url.searchParams.has('ach')) {
       if (!env.STEAM_API_KEY || !env.STEAM_ID) return json({ error: 'Brak STEAM_API_KEY lub STEAM_ID w ustawieniach Workera' }, 500);
