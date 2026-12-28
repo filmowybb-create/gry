@@ -573,3 +573,6 @@ button.why{border:0;min-height:0;font-weight:500;cursor:pointer;font-size:12px;p
 .tfoot{font-size:13px;margin-top:12px}
 @media(max-width:640px){.tlist li{grid-template-columns:26px 40px minmax(0,1fr);gap:8px}.tlist .tst{grid-column:3}.ttools .tts{margin-left:0;flex:1 1 100%;order:3}}
 .tfoot a,.wfoot a{color:var(--acc)}
+
+.mpi{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;padding:10px 12px;min-height:0}.mpi:hover{background:var(--soft)}.mpi .mut{font-size:13px;font-weight:400}
+#selMerge:disabled{opacity:.45}

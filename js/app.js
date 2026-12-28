@@ -337,6 +337,7 @@ function setSelecting(on) {
 function updateSelBar() {
   $('selDel').textContent = 'Usuń'; $('selDel').dataset.armed = '';
   $('selN').textContent = selected.size + (matchMedia('(max-width:640px)').matches ? ' zazn.' : ' zaznaczonych');
+  $('selMerge').disabled = selected.size < 2;
   $('selSt').disabled = $('selDel').disabled = $('selNext').disabled = $('selList').disabled = !selected.size;
   $('selList').innerHTML = '<option value="">Do listy…</option>' + Store.lists().map(([id, l]) => `<option value="${esc(id)}">${esc(l.name)}</option>`).join('') + '<option value="__new">+ Nowa lista…</option>';
 }
@@ -1083,6 +1084,38 @@ $('adv').addEventListener('click', e => {
   else if (x) { fTags.delete(x.dataset.tagx); shown = PAGE; render(); }
   else if (e.target.id === 'tagFetch') rawgTags();
 });
+// Ręczne łączenie: wybierasz rekord główny (jego tytuł, status i daty zostają), reszta dokłada platformy, sklepy, godziny, osiągnięcia i dziennik
+function mergeDlg(ids, mainHint, after) {
+  const l = ids.map(x => [x, Store.get(x)]).filter(x => x[1]);
+  if (l.length < 2) return;
+  const main = mainHint && l.some(([x]) => x === mainHint) ? mainHint : pickMain(l);
+  openDlg(`<h2>Połącz w jeden rekord</h2>
+    <p class="mut" style="font-size:14px">Wybierz rekord główny – zostaje jego tytuł, status, daty i ocena. Pozostałe dołożą platformy, sklepy, czas gry z każdego źródła, osiągnięcia, notatki i wpisy dziennika, a potem znikną. Można to cofnąć z dymku na dole.</p>
+    <div class="imp">${l.map(([x, o]) => `<label class="mgr"><input type="radio" name="mm" value="${esc(x)}" ${x === main ? 'checked' : ''}><span><b>${esc(o.title)}</b><br><span class="mut" style="font-size:13px">${sibLine(o)}</span></span></label>`).join('')}</div>
+    <div class="dbtn"><button id="mdX">Anuluj</button><button class="pri" id="mdGo">Połącz ${l.length} ${plural(l.length)}</button></div>`);
+  $('mdX').onclick = closeDlg;
+  $('mdGo').onclick = () => { const m = $('dlg').querySelector('[name=mm]:checked').value; closeDlg(); mergeInto(m, l.map(([x]) => x)); if (after) after(m); };
+}
+// wybór drugiej gry z kolekcji do połączenia (z okna edycji)
+function mergePick(id) {
+  const g = Store.get(id); if (!g) return;
+  openDlg(`<h2>Połącz „${esc(g.title)}” z…</h2>
+    <div class="f"><label class="w">Szukaj gry w kolekcji<input id="mpQ" type="search" autocomplete="off" value=""></label></div>
+    <div class="imp" id="mpL"></div>
+    <div class="dbtn"><button id="mpBack">← Wróć do gry</button><span></span></div>`);
+  const words = s => tkey(s).split(' ').filter(w => w.length > 2);
+  const mine = words(g.title), all = Store.list().filter(([x]) => x !== id);
+  const draw = () => {
+    const q = norm($('mpQ').value);
+    const sc = ([, o]) => { const w = words(o.title); return mine.filter(x => w.includes(x)).length / Math.max(1, Math.max(mine.length, w.length)); };
+    const list = (q ? all.filter(([, o]) => norm(o.title).includes(q)) : all.map(x => [x, sc(x)]).filter(([, s]) => s >= 0.34).sort((a, b) => b[1] - a[1]).map(([x]) => x)).slice(0, 12);
+    $('mpL').innerHTML = list.length ? list.map(([x, o]) => `<button type="button" class="mpi" data-mp="${esc(x)}"><b>${esc(o.title)}</b><span class="mut">${sibLine(o)}</span></button>`).join('') : `<p class="mut" style="padding:8px">${q ? 'Brak gier pasujących do wyszukiwania.' : 'Nie widzę podobnych tytułów – wpisz fragment nazwy drugiej gry.'}</p>`;
+  };
+  draw(); $('mpQ').oninput = draw; $('mpQ').focus();
+  $('mpBack').onclick = () => gameForm(id);
+  $('mpL').onclick = e => { const b = e.target.closest('[data-mp]'); if (b) mergeDlg([id, b.dataset.mp], id); };
+}
+$('selMerge').onclick = () => { if (selected.size < 2) return; const ids = [...selected]; mergeDlg(ids, null, () => { selected.clear(); render(); }); };
 $('selDel').onclick = () => {
   if (!selected.size) return;
   const b = $('selDel');
@@ -1420,7 +1453,7 @@ function gameForm(id) {
   const opt = (arr, v) => arr.map(([k, l]) => `<option value="${esc(k)}" ${k === v ? 'selected' : ''}>${esc(l)}</option>`).join('');
   openDlg(`<form id="gf" class="gform"><div class="gf-head"><h2>${id ? 'Edytuj grę' : 'Dodaj grę'}</h2><div class="f">
     <div class="w ttl"><label>Tytuł<input name="title" required maxlength="140" autocomplete="off" value="${esc(g.title)}"></label>
-      <div class="ttl-row"><span id="rwHint" class="mut"></span>${id ? '<span class="ttl-b"><button type="button" class="ghost" id="simBtn" title="Podobne gry z kolekcji i warte kupienia">Podobne gry</button><button type="button" class="ghost" id="rwMatch">Dopasuj w RAWG</button></span>' : ''}</div>
+      <div class="ttl-row"><span id="rwHint" class="mut"></span>${id ? '<span class="ttl-b"><button type="button" class="ghost" id="simBtn" title="Podobne gry z kolekcji i warte kupienia">Podobne gry</button><button type="button" class="ghost" id="rwMatch">Dopasuj w RAWG</button><button type="button" class="ghost" id="mergeBtn" title="Połącz z innym rekordem tej samej gry">Połącz z…</button></span>' : ''}</div>
       <div class="sug" id="sug" hidden></div></div></div>
     <div class="gtabs" role="tablist"><button type="button" role="tab" data-gt="0" aria-selected="true">Podstawowe</button><button type="button" role="tab" data-gt="1" aria-selected="false">Kolekcja<span class="n" id="gtN1"></span></button><button type="button" role="tab" data-gt="2" aria-selected="false">Notatki i dane</button></div></div>
     <div class="gf-body"><div class="f gp" data-gp="0">
@@ -1447,6 +1480,7 @@ function gameForm(id) {
   </div></div><div class="dbtn gf-foot"><button type="button" id="delBtn" style="visibility:${id ? 'visible' : 'hidden'}">Usuń</button>
   <span><span class="kbd mut">Ctrl+Enter</span><button type="button" id="cancel">Anuluj</button><button class="pri" type="submit">Zapisz</button></span></div></form>`, 'gfd');
   const F = $('gf');
+  if ($('mergeBtn')) $('mergeBtn').onclick = () => mergePick(id);
   if ($('simBtn')) $('simBtn').onclick = () => {
     const dirty = [...F.elements].some(el => el.name && ((el.type === 'checkbox' || el.type === 'radio') ? el.checked !== el.defaultChecked : el.value !== el.defaultValue && !(el.tagName === 'SELECT')) );
     if (dirty && !confirm('Masz niezapisane zmiany w tej grze. Przejść do podobnych gier bez zapisywania?')) return;

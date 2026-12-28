@@ -211,7 +211,7 @@ export default {
         if (u) { xuid = u.id; gamertag = ((u.settings || [])[0] || {}).value || gamertag; }
       }
       if (!xuid) return json({ error: 'Nie udało się odczytać identyfikatora konta Xbox' }, 502);
-      const hr = await fetch(`https://titlehub.xboxlive.com/users/xuid(${xuid})/titles/titlehistory/decoration/achievement,image,detail`, { headers: { Authorization: AUTH, 'x-xbl-contract-version': '2', 'Accept-Language': 'pl-PL' } });
+      const hr = await fetch(`https://titlehub.xboxlive.com/users/xuid(${xuid})/titles/titlehistory/decoration/achievement,image,detail`, { headers: { Authorization: AUTH, 'x-xbl-contract-version': '2', 'Accept-Language': 'en-US' } });
       const hb = await hr.json().catch(() => null);
       if (!hr.ok || !hb) return json({ error: 'Xbox nie zwrócił historii gier (' + hr.status + ')' }, 502);
       const titles = (hb.titles || []).filter(t => t.type === 'Game' && (t.devices || []).some(d => /Xbox|PC|Win32/i.test(d)));
