@@ -21,6 +21,7 @@
  *   POST /?gogout           – usuwa token GOG z KV
  * Epic (też KV): POST /?epicauth {code} · GET /?epic=1 (gry + czas gry) · GET /?epicnames=ns:id,… (tytuły, do 40) · POST /?epicout
  * Xbox (też KV): POST /?xboxauth {code} · GET /?xbox=1 (grane gry, czas gry, osiągnięcia, ostatnia gra) · POST /?xboxout
+ * Amazon Games (też KV): GET /?amzstart (link logowania) · POST /?amzauth {url} · GET /?amazon=1 (lista gier) · POST /?amzout
  * Osiągnięcia Steam: GET /?ach=APPID,APPID… (do 40) → {data:{appid:[zdobyte,wszystkie]}}.
  * Steam App ID po tytule: GET /?steamsearch=tytuł → {items:[{id,name}]}.
  * Top 100 OpenCritic: GET /?octop=1 → {items:[{id,name,slug,score,date}]}.
@@ -123,6 +124,56 @@ export default {
       const r = await fetch(`https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(term)}&l=english&cc=pl`);
       const body = await r.json().catch(() => null);
       return json({ items: ((body && body.items) || []).filter(x => x.type === 'app').slice(0, 10).map(x => ({ id: x.id, name: x.name })) });
+    }
+    // ---------- Amazon Games (rejestracja urządzenia jak Amazon Games App; tokeny tylko w KV Workera) ----------
+    if (['amzstart', 'amzauth', 'amzout', 'amazon'].some(k => url.searchParams.has(k))) {
+      if (!env.KV) return json({ error: 'Worker nie ma magazynu KV (Settings → Bindings → KV namespace, nazwa zmiennej: KV)' }, 500);
+      const DT = 'A2UMVHOX7UP4V7', UA = 'com.amazon.agslauncher.win/3.0.9202.1';
+      const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      const hex = s => [...new TextEncoder().encode(s)].map(b => b.toString(16).padStart(2, '0')).join('');
+      const sha = async s => crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+      if (url.searchParams.has('amzout')) { await env.KV.delete('amazon'); await env.KV.delete('amazon_pending'); return json({ ok: true }); }
+      if (url.searchParams.has('amzstart')) {
+        const serial = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+        const verifier = b64u(crypto.getRandomValues(new Uint8Array(32))), challenge = b64u(await sha(verifier)), clientId = hex(serial + '#' + DT);
+        await env.KV.put('amazon_pending', JSON.stringify({ serial, verifier, clientId }), { expirationTtl: 1800 });
+        const q = new URLSearchParams({ 'openid.ns': 'http://specs.openid.net/auth/2.0', 'openid.claimed_id': 'http://specs.openid.net/auth/2.0/identifier_select', 'openid.identity': 'http://specs.openid.net/auth/2.0/identifier_select',
+          'openid.mode': 'checkid_setup', 'openid.oa2.scope': 'device_auth_access', 'openid.ns.oa2': 'http://www.amazon.com/ap/ext/oauth/2', 'openid.oa2.response_type': 'code', 'openid.oa2.code_challenge_method': 'S256',
+          'openid.oa2.client_id': 'device:' + clientId, 'language': 'en_US', 'marketPlaceId': 'ATVPDKIKX0DER', 'openid.return_to': 'https://www.amazon.com', 'openid.pape.max_auth_age': '0',
+          'openid.assoc_handle': 'amzn_sonic_games_launcher', 'pageId': 'amzn_sonic_games_launcher', 'openid.oa2.code_challenge': challenge });
+        return json({ url: 'https://www.amazon.com/ap/signin?' + q.toString() });
+      }
+      if (url.searchParams.has('amzauth')) {
+        const b = await req.json().catch(() => ({})), m = String(b.url || '').match(/openid\.oa2\.authorization_code=([^&#\s]+)/);
+        const p = JSON.parse(await env.KV.get('amazon_pending') || 'null');
+        if (!m) return json({ error: 'W adresie nie ma kodu logowania Amazon (openid.oa2.authorization_code)' }, 400);
+        if (!p) return json({ error: 'Logowanie wygasło – kliknij „Otwórz logowanie Amazon” jeszcze raz' }, 400);
+        const r = await fetch('https://api.amazon.com/auth/register', { method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': UA, Accept: 'application/json' }, body: JSON.stringify({
+          auth_data: { authorization_code: decodeURIComponent(m[1]), client_domain: 'DeviceLegacy', client_id: p.clientId, code_algorithm: 'SHA-256', code_verifier: p.verifier, use_global_authentication: false },
+          registration_data: { app_name: 'AGSLauncher for Windows', app_version: '1.0.0', device_model: 'Windows', device_name: null, device_serial: p.serial, device_type: DT, domain: 'Device', os_version: '10.0.19044.0' },
+          requested_extensions: ['customer_info', 'device_info'], requested_token_type: ['bearer', 'mac_dms'], user_context_map: {} }) });
+        const t = await r.json().catch(() => null), bt = t && t.response && t.response.success && t.response.success.tokens && t.response.success.tokens.bearer;
+        if (!r.ok || !bt || !bt.refresh_token) return json({ error: 'Amazon nie przyjął logowania (' + ((t && t.response && t.response.error && t.response.error.message) || r.status) + ')' }, 400);
+        await env.KV.put('amazon', JSON.stringify({ refresh: bt.refresh_token, serial: p.serial }));
+        await env.KV.delete('amazon_pending');
+        return json({ ok: true });
+      }
+      const saved = JSON.parse(await env.KV.get('amazon') || 'null');
+      if (!saved) return json({ error: 'Amazon nie jest połączony', needLogin: true }, 401);
+      const tr = await fetch('https://api.amazon.com/auth/token', { method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': UA }, body: JSON.stringify({ app_name: 'AGSLauncher for Windows', app_version: '1.0.0', source_token: saved.refresh, requested_token_type: 'access_token', source_token_type: 'refresh_token' }) });
+      const tk = await tr.json().catch(() => null);
+      if (!tr.ok || !tk || !tk.access_token) { await env.KV.delete('amazon'); return json({ error: 'Logowanie Amazon wygasło – połącz konto jeszcze raz', needLogin: true }, 401); }
+      const hw = [...new Uint8Array(await sha(saved.serial))].map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+      const games = new Map(); let next = null;
+      for (let i = 0; i < 30; i++) {
+        const r = await fetch('https://gaming.amazon.com/api/distribution/entitlements', { method: 'POST', headers: { 'X-Amz-Target': 'com.amazon.animusdistributionservice.entitlement.AnimusEntitlementsService.GetEntitlements', 'x-amzn-token': tk.access_token, 'User-Agent': UA, 'Content-Type': 'application/json', 'Content-Encoding': 'amz-1.0' },
+          body: JSON.stringify({ Operation: 'GetEntitlements', clientId: 'Sonic', syncPoint: null, nextToken: next, maxResults: 50, productIdFilter: null, keyId: 'd5dc8b8b-86c8-4fc4-ae93-18c0def5314d', hardwareHash: hw }) });
+        const b = await r.json().catch(() => null);
+        if (!r.ok || !b) return json({ error: 'Amazon nie zwrócił listy gier (' + r.status + ')' }, 502);
+        (b.entitlements || []).forEach(e => { const p = e.product || {}; if (p.title && !games.has(p.id)) games.set(p.id, { id: p.id, title: p.title, img: ((p.productDetail && p.productDetail.details) || {}).logoUrl || '' }); });
+        next = b.nextToken; if (!next) break;
+      }
+      return json({ games: [...games.values()] });
     }
     // ---------- Xbox (logowanie kontem Microsoft jak aplikacje Xbox; token tylko w KV Workera) ----------
     if (['xboxauth', 'xboxout', 'xbox'].some(k => url.searchParams.has(k))) {

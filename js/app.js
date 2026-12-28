@@ -1656,7 +1656,7 @@ function mergePlan(mainId, ids) {
     const opt = Object.entries(o.pt || {});
     for (const [k, v] of opt) n.pt[k] = Math.max(n.pt[k] || 0, v);
     if (!opt.length && o.hours) n.pt['inne:' + o.platform] = Math.max(n.pt['inne:' + o.platform] || 0, o.hours);
-    for (const f of ['steamAppId', 'cover', 'rawg', 'hltb', 'ggSlug', 'rating', 'achievements', 'achSteam', 'achGog', 'gogId', 'epicId', 'xboxId', 'achXbox', 'familyOwner']) if (n[f] == null && o[f] != null) n[f] = o[f];
+    for (const f of ['steamAppId', 'cover', 'rawg', 'hltb', 'ggSlug', 'rating', 'achievements', 'achSteam', 'achGog', 'gogId', 'epicId', 'xboxId', 'achXbox', 'amazonId', 'familyOwner']) if (n[f] == null && o[f] != null) n[f] = o[f];
     for (const [k, v] of Object.entries(o.scores || {})) if (n.scores[k] == null && v != null) n.scores[k] = v;
     if (o.lastPlayed && o.lastPlayed > (n.lastPlayed || '')) n.lastPlayed = o.lastPlayed;
     if (!n.started && o.started) n.started = o.started;
@@ -1940,6 +1940,71 @@ async function steamAchievements() {
 // dopasowanie „luźne” dla importów ze sklepów: gdy dokładny tytuł nie pasuje, ignoruje dopiski wydań (Ultimate Edition, GOTY…) – tylko przy jednym kandydacie
 function looseIndex(all) { const m = new Map(); for (const [id, g] of all) { const k = edKey(g.title); if (k.length > 2) (m.get(k) || m.set(k, []).get(k)).push(id); } return m; }
 const looseMatch = (li, t) => { const c = li.get(edKey(t)) || []; return c.length === 1 ? c[0] : null; };
+
+/* ---------- Amazon Games (bezpośrednio, przez Workera; tokeny tylko w Workerze) ---------- */
+async function amazonConnect(msg) {
+  openDlg(`<h2>Połącz Amazon Games</h2><p>Przygotowuję logowanie…</p>`);
+  let st; try { st = await wk('amzstart'); } catch (e) { st = { ok: false, j: { error: e.message } }; }
+  if (!st.ok || !st.j.url) { openDlg(`<h2>Połącz Amazon Games</h2><p>${esc(st.j.error || 'Worker: błąd')}</p><div class="dbtn"><span></span><button id="x">Zamknij</button></div>`); $('x').onclick = closeDlg; return; }
+  if (!/^https:\/\/www\.amazon\.com\/ap\/signin\?/.test(st.j.url)) { toast('Nieoczekiwany adres logowania – przerwano'); closeDlg(); return; }
+  openDlg(`<h2>Połącz Amazon Games</h2>
+    ${msg ? `<p class="mut">${esc(msg)}</p>` : ''}
+    <ol style="padding-left:20px;margin:8px 0">
+      <li><a href="${esc(st.j.url)}" target="_blank" rel="noopener">Otwórz logowanie Amazon</a> i zaloguj się kontem, na którym masz gry z Prime Gaming / Amazon Games (oficjalna strona Amazon – hasło wpisujesz tylko tam).</li>
+      <li>Po zalogowaniu otworzy się strona główna amazon.com. <b>Skopiuj cały adres z paska przeglądarki</b> (zawiera <code>openid.oa2.authorization_code=</code>) i wklej poniżej.</li>
+    </ol>
+    <div class="f"><label class="w">Adres po zalogowaniu<input id="amUrl" type="text" autocomplete="off" placeholder="https://www.amazon.com/?openid.oa2.authorization_code=…"></label></div>
+    <p class="mut" style="font-size:13px">Worker zarejestruje się w Amazon jak aplikacja Amazon Games (na liście urządzeń konta zobaczysz „AGSLauncher for Windows”) i zachowa token tylko u siebie (magazyn KV). Token służy wyłącznie do odczytu listy gier. Amazon nie zapisuje czasu gry ani osiągnięć, więc import dodaje tylko gry i sklep Amazon. Dostęp odbierzesz „Odłącz Amazon” albo usuwając to urządzenie w ustawieniach konta Amazon (Zarządzaj treścią i urządzeniami).</p>
+    <div class="dbtn"><button id="amX">Anuluj</button><button class="pri" id="amGo">Połącz</button></div>`);
+  $('amX').onclick = closeDlg;
+  $('amGo').onclick = async () => {
+    const v = $('amUrl').value.trim();
+    if (!/openid\.oa2\.authorization_code=/.test(v)) { toast('Wklej cały adres po zalogowaniu – musi zawierać „openid.oa2.authorization_code=”'); return; }
+    $('amGo').disabled = true; $('amGo').textContent = 'Łączę…';
+    try { const r = await wk('amzauth', { method: 'POST', body: JSON.stringify({ url: v }) }); if (!r.ok) throw new Error(r.j.error || 'błąd ' + r.status); toast('Amazon połączony'); amazonImport(); }
+    catch (e) { $('amGo').disabled = false; $('amGo').textContent = 'Połącz'; toast('Amazon: ' + e.message); }
+  };
+}
+async function amazonImport() {
+  const fail = m => { openDlg(`<h2>Import z Amazon</h2><p>${esc(m)}</p><div class="dbtn"><span></span><button id="x">Zamknij</button></div>`); $('x').onclick = closeDlg; };
+  openDlg(`<h2>Import z Amazon</h2><p>Pobieram listę gier z Amazon Games…</p>`);
+  let r;
+  try { r = await wk('amazon=1'); } catch (e) { return fail(e.message); }
+  if (r.j.needLogin) return amazonConnect(/wygasło/.test(r.j.error || '') ? r.j.error : '');
+  if (!r.ok) return fail(r.j.error || 'Worker: błąd ' + r.status);
+  const games = r.j.games || [], all = Store.list();
+  const byA = new Map(all.filter(([, g]) => g.amazonId).map(([id, g]) => [g.amazonId, id])), idx = titleIndex(all), li = looseIndex(all), IG = ignoredSet();
+  const upd = [], fresh = []; let skip = 0;
+  for (const s of games) {
+    const id = byA.get(s.id) || matchTitle(idx, s.title, 'PC') || looseMatch(li, s.title);
+    if (id) {
+      const g = Store.get(id), n = { ...g, amazonId: s.id, stores: [...new Set([...storesOf(g), 'Amazon'])] };
+      if (JSON.stringify(n) !== JSON.stringify(g)) upd.push([id, n]);
+    } else if (IG.has({ title: s.title, plat: 'PC' })) skip++;
+    else fresh.push({ ...s, name: s.title });
+  }
+  fresh.sort((a, b) => a.name.localeCompare(b.name, 'pl'));
+  openDlg(`<h2>Import z Amazon</h2>
+    <p>Na Amazon Games masz <b>${games.length}</b> gier. ${upd.length ? `Na półce dopiszę sklep Amazon przy <b>${upd.length}</b>. ` : ''}${fresh.length ? `Nowe gry: <b>${fresh.length}</b>.` : 'Nie masz nowych gier.'}</p>${ignNote(skip)}
+    ${fresh.length ? `<div class="acts"><button data-s="all">Zaznacz wszystkie</button><button data-s="none">Odznacz</button></div>
+    <div class="imp">${fresh.map((s, i) => `<label><input type="checkbox" data-i="${i}" checked><span class="t">${esc(s.name)}</span><span class="h"></span></label>`).join('')}</div>
+    <div class="f" style="margin-top:12px"><label>Status nowych gier<select id="aSt">${Object.entries(ST).map(([k, l]) => `<option value="${k}">${l} – ${ST_HINT[k]}</option>`).join('')}</select></label></div>` : ''}
+    <div class="dbtn"><button id="aOut" class="ghost">Odłącz Amazon</button><span><button id="aX">Anuluj</button><button class="pri" id="aGo">Zapisz</button></span></div>`);
+  const boxes = () => [...$('dlg').querySelectorAll('.imp input')];
+  const label = () => { const k = boxes().filter(b => b.checked).length; $('aGo').textContent = k ? `Importuj ${k} ${plural(k)}` : upd.length ? 'Zapisz zmiany' : 'Zamknij'; };
+  $('dlg').addEventListener('change', label);
+  $('dlg').querySelectorAll('[data-s]').forEach(b => b.onclick = () => { boxes().forEach(x => x.checked = b.dataset.s === 'all'); label(); });
+  label();
+  $('aX').onclick = closeDlg;
+  $('aOut').onclick = async () => { if (!confirm('Odłączyć Amazon? Worker usunie zapisany token (urządzenie możesz też usunąć w ustawieniach konta Amazon).')) return; try { await wk('amzout', { method: 'POST', body: '{}' }); toast('Amazon odłączony'); } catch (e) { toast('Amazon: ' + e.message); } closeDlg(); };
+  $('aGo').onclick = () => {
+    const status = $('aSt') ? $('aSt').value : 'backlog';
+    const add = boxes().filter(b => b.checked).map(b => fresh[b.dataset.i]).map(s => [Store.newId() + 'a', { title: s.name, platform: 'PC', format: 'Cyfrowa', status, amazonId: s.id, stores: ['Amazon'], added: today(), source: 'amazon' }]);
+    if (upd.length || add.length) Store.putMany([...upd, ...add]);
+    closeDlg();
+    if (upd.length || add.length) toast(`Amazon: dodano ${add.length}, zaktualizowano ${upd.length}`);
+  };
+}
 
 /* ---------- Xbox (bezpośrednio, przez Workera; token tylko w Workerze) ---------- */
 const XBOX_LOGIN = 'https://login.live.com/oauth20_authorize.srf?client_id=000000004C12AE6F&redirect_uri=' + encodeURIComponent('https://login.live.com/oauth20_desktop.srf') + '&response_type=code&scope=' + encodeURIComponent('service::user.auth.xboxlive.com::MBI_SSL') + '&display=touch&locale=pl';
@@ -2393,10 +2458,10 @@ $('addBtn').onclick = () => gameForm();
 $('setBtn').onclick = settings;
 $('steamBtn').onclick = () => {
   openDlg(`<h2>Import</h2><p>Skąd chcesz pobrać gry?</p>
-    <div class="acts"><button class="pri" id="imSteam">Steam (z godzinami i rodziną)</button><button class="pri" id="imGog">GOG (bezpośrednio)</button><button class="pri" id="imEpic">Epic (bezpośrednio)</button><button class="pri" id="imXbox">Xbox (bezpośrednio)</button><button class="pri" id="imGg">GG.deals / Exophase (zakładka)</button><button class="pri" id="imRw">Oceny z RAWG</button></div>
+    <div class="acts"><button class="pri" id="imSteam">Steam (z godzinami i rodziną)</button><button class="pri" id="imGog">GOG (bezpośrednio)</button><button class="pri" id="imEpic">Epic (bezpośrednio)</button><button class="pri" id="imXbox">Xbox (bezpośrednio)</button><button class="pri" id="imAmz">Amazon (bezpośrednio)</button><button class="pri" id="imGg">GG.deals / Exophase (zakładka)</button><button class="pri" id="imRw">Oceny z RAWG</button></div>
     <p class="mut" style="font-size:14px">GG.deals: wszystkie sklepy, statusy, czas gry z GOG, oceny i HowLongToBeat. Exophase: czas gry ze Switcha, Xboxa i innych platform oraz data ostatniej gry. RAWG: Metascore, ocena graczy i gatunki dla całej półki w kilka minut.</p>
     <div class="dbtn"><span></span><button id="imX">Anuluj</button></div>`);
-  $('imSteam').onclick = steamImport; $('imGog').onclick = gogImport; $('imEpic').onclick = epicImport; $('imXbox').onclick = xboxImport; $('imGg').onclick = ggPaste; $('imRw').onclick = rawgFetch; $('imX').onclick = closeDlg;
+  $('imSteam').onclick = steamImport; $('imGog').onclick = gogImport; $('imEpic').onclick = epicImport; $('imXbox').onclick = xboxImport; $('imAmz').onclick = amazonImport; $('imGg').onclick = ggPaste; $('imRw').onclick = rawgFetch; $('imX').onclick = closeDlg;
 };
 document.body.addEventListener('click', e => {
   const b = e.target.closest('[data-a]');
