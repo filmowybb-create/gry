@@ -229,8 +229,8 @@ function renderShelf() {
   $('tagList').innerHTML = tagsSorted.map(([t, n]) => `<option value="${esc(pretty(t))}">${n} ${plural(n)}</option>`).join('');
   $('tagSel').innerHTML = [...fTags].map(t => `<button type="button" aria-pressed="true" data-tagx="${esc(t)}" title="Usuń tag z filtra">${esc(pretty(t))} ✕</button>`).join('');
   $('tagTop').innerHTML = tagsSorted.filter(([t]) => !fTags.has(t)).slice(0, 12).map(([t, n]) => `<button type="button" data-tag="${esc(t)}">${esc(pretty(t))} <span class="mut">${n}</span></button>`).join('');
-  const withT = all.filter(([, g]) => gTags(g).length).length;
-  $('tagNote').innerHTML = !all.length ? '' : withT === 0 ? 'Gry nie mają jeszcze tagów. <button type="button" class="linkb" id="tagFetch">Pobierz tagi z RAWG</button>' : withT < all.length * 0.8 ? `Tagi ma ${withT} z ${all.length} gier. <button type="button" class="linkb" id="tagFetch">Uzupełnij</button>` : '';
+  const withT = all.filter(([, g]) => gTags(g).length).length, canT = all.filter(([, g]) => !gTags(g).length && !(g.rawg || {}).none).length;
+  $('tagNote').innerHTML = !all.length ? '' : withT === 0 ? 'Gry nie mają jeszcze tagów. <button type="button" class="linkb" id="tagFetch">Pobierz tagi z RAWG</button>' : canT ? `Tagi ma ${withT} z ${all.length} gier. <button type="button" class="linkb" id="tagFetch">Uzupełnij (${canT})</button>` : '';
   $('advBtn').textContent = nAdv ? `Więcej filtrów (${nAdv})` : 'Więcej filtrów';
   const hKey = `${hMin ?? 0}-${hMax ?? ''}`;
   document.querySelectorAll('[data-hq]').forEach(b => b.setAttribute('aria-pressed', String((hMin != null || hMax != null) && b.dataset.hq === hKey)));
@@ -720,19 +720,39 @@ async function similarDlg(id) {
 // tagi RAWG dla gier, które mają już dopasowanie (1 zapytanie na grę)
 function rawgTags(done) {
   const key = Store.steam.rawgKey;
-  const list = Store.list().filter(([, x]) => (x.rawg || {}).id && !(x.rawg || {}).tags).map(([i]) => i);
-  openDlg(`<h2>Tagi z RAWG</h2><p>Pobiorę tagi dla <b>${list.length}</b> ${plural(list.length)} (ok. ${Math.max(1, Math.ceil(list.length / 400))} min). Gry bez dopasowania w RAWG uzupełnisz przez Import → Oceny z RAWG.</p>
-    <p id="tgProg" class="mut"></p><div class="dbtn"><button id="tgX">Zamknij</button><button class="pri" id="tgGo">Pobierz</button></div>`);
+  const all = Store.list().filter(([, x]) => x.status !== 'wish' || true);
+  const withId = all.filter(([, x]) => (x.rawg || {}).id && !(x.rawg || {}).tags).map(([i]) => i);
+  const noId = all.filter(([, x]) => !(x.rawg || {}).id && !(x.rawg || {}).none).map(([i]) => i);
+  const list = [...withId, ...noId], close = () => (done ? done() : closeDlg());
+  if (!key) { openDlg(`<h2>Tagi z RAWG</h2><p>Potrzebny jest klucz RAWG (Import → Oceny z RAWG).</p><div class="dbtn"><span></span><button id="tgX">Zamknij</button></div>`); $('tgX').onclick = close; return; }
+  openDlg(`<h2>Tagi z RAWG</h2><p>${list.length ? `Pobiorę tagi dla <b>${list.length}</b> ${plural(list.length)}${noId.length ? ` (w tym ${noId.length} bez dopasowania w RAWG – te najpierw wyszukam po tytule)` : ''}. Potrwa to ok. ${Math.max(1, Math.ceil(list.length / 300))} min; możesz w tym czasie korzystać z aplikacji w innym oknie.` : 'Wszystkie gry, które da się dopasować w RAWG, mają już tagi.'}</p>
+    <p id="tgProg" class="mut"></p><div class="dbtn"><button id="tgX">Zamknij</button>${list.length ? '<button class="pri" id="tgGo">Pobierz</button>' : ''}</div>`);
   let running = false, stop = false;
-  $('tgX').onclick = () => { if (running) { stop = true; $('tgX').textContent = 'Kończę…'; } else (done ? done() : closeDlg()); };
+  $('tgX').onclick = () => { if (running) { stop = true; $('tgX').textContent = 'Kończę…'; } else close(); };
+  if (!list.length) return;
   $('tgGo').onclick = async () => {
     running = true; $('tgGo').disabled = true; $('tgX').textContent = 'Przerwij';
-    const q = list.slice(), batch = []; let n = 0, err = '';
+    const q = list.slice(), batch = []; let n = 0, ok = 0, err = '';
+    const prog = () => { const p = $('tgProg'); if (p) p.textContent = `Sprawdzono ${n} z ${list.length}, tagi ma ${ok} ${plural(ok)}…`; };
     const flush = () => { if (batch.length) Store.putMany(batch.splice(0)); };
-    const w = async () => { while (q.length && !stop && !err) { const i = q.shift(), x = Store.get(i); try { const d = await rawgGet(`games/${x.rawg.id}`, key); batch.push([i, { ...x, rawg: { ...x.rawg, tags: tagsOf(d) } }]); } catch (e) { if (/klucz|limit/.test(e.message)) err = e.message; } n++; $('tgProg').textContent = `Pobrano ${n} z ${list.length}…`; if (batch.length >= 40) flush(); await new Promise(r => setTimeout(r, 100)); } };
+    const w = async () => {
+      while (q.length && !stop && !err) {
+        const i = q.shift(), x = Store.get(i);
+        try {
+          if (x.rawg && x.rawg.id) { const d = await rawgGet(`games/${x.rawg.id}`, key); batch.push([i, { ...x, rawg: { ...x.rawg, tags: tagsOf(d) } }]); ok++; }
+          else {
+            const j = await rawgGet(`games?search=${encodeURIComponent(ggClean(x.title))}&page_size=8`, key), m = rawgPick(x.title, j.results || [], x.platform);
+            batch.push([i, { ...x, rawg: m ? { ...(x.rawg || {}), id: m.id, slug: m.slug, metacritic: m.metacritic || null, rating: m.rating || null, ratings: m.ratings_count || 0, genres: (m.genres || []).map(g => g.name), tags: tagsOf(m), released: m.released || '', ts: Date.now() } : { none: true, ts: Date.now() } }]);
+            if (m) ok++;
+          }
+        } catch (e) { if (/klucz|limit/.test(e.message)) err = e.message; }
+        n++; prog(); if (batch.length >= 60) flush();
+        await new Promise(r => setTimeout(r, 120));
+      }
+    };
     await Promise.all([w(), w(), w()]); flush(); running = false;
-    $('tgProg').textContent = err ? `Przerwano: ${err}. Pobrane tagi są zapisane.` : `Gotowe – tagi ma teraz ${n} ${plural(n)} więcej.`;
-    $('tgX').textContent = done ? 'Wróć do podobnych' : 'Zamknij';
+    const p = $('tgProg'); if (p) p.textContent = err ? `Przerwano: ${err}. Pobrane tagi są zapisane.` : stop ? `Przerwano – zapisano tagi dla ${ok} ${plural(ok)}.` : `Gotowe – tagi ma teraz ${ok} ${plural(ok)} więcej${n - ok ? `; ${n - ok} nie znalazłem w RAWG` : ''}.`;
+    if ($('tgX')) $('tgX').textContent = done ? 'Wróć do podobnych' : 'Zamknij';
   };
 }
 
