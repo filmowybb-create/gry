@@ -157,13 +157,14 @@ export default {
         }));
         return json({ names });
       }
-      const recs = [];
-      let cursor = '';
+      const recs = [], raw = [];
+      let cursor = '', total = 0;
       for (let i = 0; i < 20; i++) {
         const r = await fetch(`https://library-service.live.use1a.on.epicgames.com/library/api/public/items?includeMetadata=true${cursor ? '&cursor=' + encodeURIComponent(cursor) : ''}`, { headers: H });
         const b = await r.json().catch(() => null);
         if (!r.ok || !b) return json({ error: 'Epic nie zwrócił biblioteki (' + r.status + ')' }, 502);
-        (b.records || []).forEach(x => { if (x.namespace !== 'ue' && x.appName && x.recordType !== 'DLC') recs.push({ ns: x.namespace, id: x.catalogItemId, app: x.appName, sandbox: x.sandboxName || '' }); });
+        total += (b.records || []).length; if (raw.length < 3) raw.push(...(b.records || []).slice(0, 3 - raw.length));
+        (b.records || []).forEach(x => { if (x.namespace !== 'ue' && x.catalogItemId && x.recordType !== 'DLC') recs.push({ ns: x.namespace, id: x.catalogItemId, app: x.appName || x.catalogItemId, sandbox: x.sandboxName || x.productId || '' }); });
         cursor = b.responseMetadata && b.responseMetadata.nextCursor;
         if (!cursor) break;
       }
@@ -173,7 +174,7 @@ export default {
         const b = await r.json().catch(() => null);
         if (Array.isArray(b)) b.forEach(x => { play[x.artifactId] = (play[x.artifactId] || 0) + (x.totalTime || 0); });
       } catch (_) { }
-      return json({ user: saved.name, games: recs.map(x => ({ ...x, minutes: Math.round((play[x.app] || 0) / 60) })) });
+      return json({ user: saved.name, total, raw, playCount: Object.keys(play).length, games: recs.map(x => ({ ...x, minutes: Math.round((play[x.app] || 0) / 60) })) });
     }
     // ---------- GOG (logowanie jak GOG Galaxy; token tylko w KV Workera) ----------
     const GOG_ID = '46899977096215655', GOG_SECRET = '9d85c43b1482497dbbce61f6e4aa173a433796eeae2ca8c5f6129f2dc4de46d9', GOG_REDIR = 'https://embed.gog.com/on_login_success?origin=client';

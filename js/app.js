@@ -1980,7 +1980,7 @@ async function epicImport() {
   const games = [], seen = new Set();
   for (const x of recs) {
     const c = cache[x.ns + ':' + x.id]; if (c && c.dlc) continue;
-    const title = (c && c.title) || x.sandbox || x.app; if (seen.has(x.app)) continue; seen.add(x.app);
+    const title = String((c && c.title) || x.sandbox || x.app || '').trim() || '(bez tytułu: ' + x.app + ')'; if (seen.has(x.app)) continue; seen.add(x.app);
     games.push({ app: x.app, title, img: (c && c.img) || '', minutes: x.minutes || 0 });
   }
   const all = Store.list(), byEpic = new Map(all.filter(([, g]) => g.epicId).map(([id, g]) => [g.epicId, id])), idx = titleIndex(all), li = looseIndex(all), IG = ignoredSet();
@@ -2002,6 +2002,7 @@ async function epicImport() {
     ${fresh.length ? `<div class="acts"><button data-s="all">Zaznacz wszystkie</button><button data-s="none">Odznacz</button><button data-s="played">Tylko grane</button></div>
     <div class="imp">${fresh.map((s, i) => `<label><input type="checkbox" data-i="${i}" checked><span class="t">${esc(s.name)}</span><span class="h">${s.minutes ? esc(s.h + ' h') : 'nie grane'}</span></label>`).join('')}</div>
     <div class="f" style="margin-top:12px"><label>Status nowych gier<select id="eSt">${Object.entries(ST).map(([k, l]) => `<option value="${k}">${l} – ${ST_HINT[k]}</option>`).join('')}</select></label></div>` : ''}
+    <details style="margin-top:10px"><summary class="mut" style="font-size:13px">Dane techniczne (gdyby coś się nie zgadzało)</summary><pre style="white-space:pre-wrap;font-size:11px;max-height:180px;overflow:auto">${esc(JSON.stringify({ rekordy: r.j.total, zCzasem: r.j.playCount, przyklad: r.j.raw, tytuly: Object.entries(cache).slice(0, 3) }, null, 1).slice(0, 2500))}</pre></details>
     <div class="dbtn"><button id="eOut" class="ghost">Odłącz Epic</button><span><button id="eX">Anuluj</button><button class="pri" id="eGo">Zapisz</button></span></div>`);
   const boxes = () => [...$('dlg').querySelectorAll('.imp input')];
   const label = () => { const k = boxes().filter(b => b.checked).length; $('eGo').textContent = k ? `Importuj ${k} ${plural(k)}` : upd.length ? 'Zapisz zmiany' : 'Zamknij'; };
