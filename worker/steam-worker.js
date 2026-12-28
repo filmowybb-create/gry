@@ -17,6 +17,7 @@
  * Ceny: GET /?gg=APPID,APPID… zwraca odpowiedź API GG.deals (region pl).
  * Steam App ID po tytule: GET /?steamsearch=tytuł → {items:[{id,name}]}.
  * Top 100 OpenCritic: GET /?octop=1 → {items:[{id,name,slug,score,date}]}.
+ * Top 100 Metacritic: GET /?mctop=1 → lista „Best Games of All Time” z metacritic.com (2 strony po 50).
  */
 const API = 'https://api.steampowered.com';
 async function steam(path, params, key) {
@@ -66,6 +67,32 @@ export default {
     if (req.method !== 'GET') return json({ error: 'Tylko GET' }, 405);
     if (!env.APP_TOKEN || req.headers.get('X-Token') !== env.APP_TOKEN) return json({ error: 'Zły token aplikacji' }, 401);
     const url = new URL(req.url);
+    if (url.searchParams.has('mctop')) {
+      const items = [], seen = new Set(), dec = s => s.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#39;|&#x27;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+      for (let page = 1; page <= 2; page++) {
+        const r = await fetch(`https://www.metacritic.com/browse/game/all/all/all-time/metascore/?page=${page}`, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36', 'Accept': 'text/html', 'Accept-Language': 'en-US,en' } });
+        if (!r.ok) return json({ error: 'Metacritic zwrócił błąd ' + r.status }, 502);
+        const html = await r.text();
+        // każda karta gry zaczyna się od linku /game/<slug>/
+        const parts = html.split(/<a[^>]+href="\/game\//).slice(1);
+        for (const p of parts) {
+          const slug = (p.match(/^([^/"?#]+)/) || [])[1];
+          if (!slug || seen.has(slug)) continue;
+          const head = p.match(/titleHeading[^>]*>([\s\S]*?)<\/h3>/) || p.match(/<h3[^>]*>([\s\S]*?)<\/h3>/);
+          if (!head) continue;
+          const title = dec(head[1]).replace(/^\d+\.\s*/, '');
+          const sc = p.match(/Metascore (\d{1,3})/i) || p.match(/c-siteReviewScore[^>]*>[\s\S]{0,200}?<span[^>]*>\s*(\d{1,3})\s*</) || p.match(/>\s*(\d{1,3})\s*<\/span>(?:\s*<\/div>)*[\s\S]{0,300}?Metascore/);
+          if (!title || !sc) continue;
+          const dt = p.match(/>\s*([A-Z][a-z]{2} \d{1,2}, \d{4})\s*</);
+          seen.add(slug);
+          items.push({ slug, name: title.replace(/\s*\((19|20)\d\d\)$/, ''), score: +sc[1], date: dt ? dt[1] : ((title.match(/\(((19|20)\d\d)\)$/) || [])[1] || '') });
+          if (items.length >= 100) break;
+        }
+        if (items.length >= 100) break;
+      }
+      if (items.length < 10) return json({ error: 'Nie udało się odczytać listy z Metacritic (' + items.length + ')' }, 502);
+      return json({ items });
+    }
     if (url.searchParams.has('octop')) {
       // lista „Best Games of All Time” ze strony OpenCritic (5 stron po 20 gier)
       const items = [], dec = s => s.replace(/&amp;/g, '&').replace(/&#39;|&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();

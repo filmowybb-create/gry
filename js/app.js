@@ -359,8 +359,17 @@ async function refreshTop(src) {
   const btn = $('topRef'); if (btn) { btn.disabled = true; btn.textContent = 'Pobieram…'; }
   try {
     let items = [];
-    if (src === 'mc') {
+    if (src === 'mc' && Store.steam.workerUrl) {
+      // prawdziwa lista z metacritic.com przez Workera; gdy się nie uda – dane Metacritic z RAWG
+      try {
+        const r = await fetch(`${Store.steam.workerUrl}/?mctop=1`, { headers: { 'X-Token': Store.steam.token || '' } });
+        const j = await r.json().catch(() => null);
+        if (r.ok && j && j.items && j.items.length) items = j.items.map(x => ({ name: x.name, score: x.score, year: ((x.date || '').match(/\d{4}/) || [''])[0], mcSlug: x.slug, via: 'mc' }));
+      } catch (_) { }
+    }
+    if (src === 'mc' && !items.length) {
       const key = Store.steam.rawgKey; if (!key) throw new Error('potrzebny klucz RAWG (Import → Oceny z RAWG)');
+      toast('Worker nie odczytał Metacritic (stary kod?) – używam danych Metacritic z RAWG');
       for (let p = 1; p <= 3 && items.length < 100; p++) {
         const j = await rawgGet(`games?ordering=-metacritic&metacritic=1,100&page_size=40&page=${p}`, key);
         (j.results || []).forEach(m => { if (m.metacritic && !items.some(x => x.rid === m.id)) items.push({ name: m.name, score: m.metacritic, year: (m.released || '').slice(0, 4), rid: m.id, slug: m.slug, img: m.background_image || '', genres: (m.genres || []).map(x => x.name), plats: (m.parent_platforms || []).map(x => x.platform.name) }); });
@@ -395,7 +404,7 @@ function renderTop() {
   document.querySelectorAll('[data-tsrc]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tsrc === topSrc)));
   const head = `<div class="ttools"><div class="seg2" role="group" aria-label="Źródło">${[['mc', 'Metacritic 100'], ['oc', 'OpenCritic 100'], ['rawg', 'RAWG 250']].map(([k, l]) => `<button type="button" data-tsrc="${k}" aria-pressed="${topSrc === k}">${l}</button>`).join('')}</div>
     <span class="mut tts">${T ? 'Lista z ' + fmt(new Date(T.ts).toISOString().slice(0, 10)) : 'Lista jeszcze nie pobrana'}</span><button type="button" class="pri" id="topRef">${T ? 'Odśwież' : 'Pobierz listę'}</button></div>`;
-  const DESC = { mc: 'Metacritic: najwyżej oceniane gry wszech czasów według danych RAWG (potrzebny klucz RAWG).', oc: 'OpenCritic: lista „Best Games of All Time”; pobiera ją Twój Worker (potrzebny nowy kod Workera).', rawg: 'RAWG: 250 popularnych gier z najwyższą oceną graczy RAWG (z 1000 najczęściej dodawanych, min. 300 ocen; potrzebny klucz RAWG, pobieranie trwa kilkanaście sekund).' };
+  const DESC = { mc: 'Metacritic: lista „Best Games of All Time” z metacritic.com, pobiera ją Twój Worker (potrzebny nowy kod Workera); bez niego – dane Metacritic z RAWG.', oc: 'OpenCritic: lista „Best Games of All Time”; pobiera ją Twój Worker (potrzebny nowy kod Workera).', rawg: 'RAWG: 250 popularnych gier z najwyższą oceną graczy RAWG (z 1000 najczęściej dodawanych, min. 300 ocen; potrzebny klucz RAWG, pobieranie trwa kilkanaście sekund).' };
   if (!T) { out.innerHTML = head + `<div class="empty">Kliknij „Pobierz listę”. ${DESC[topSrc]}</div>`; return; }
   const all = Store.list(), idx = titleIndex(all), byRawg = new Map(all.filter(([, g]) => (g.rawg || {}).id).map(([id, g]) => [g.rawg.id, id]));
   const rows = T.items.map((x, i) => { const c = (x.rid && byRawg.get(x.rid)) || matchTitle(idx, x.name, null) || ((idx.get(norm(ggClean(x.name))) || [])[0] || [])[0] || null; return { x, i, id: c, g: c ? Store.get(c) : null }; });
@@ -408,7 +417,7 @@ function renderTop() {
     <ol class="tlist">${rows.filter(F[topF]).map(r => `<li class="${r.g && r.g.status !== 'wish' ? 'own' : ''}"><span class="tr">${r.i + 1}</span><span class="tsc">${esc(r.x.score)}</span>
       <span class="tt"${r.id ? ` data-open="${esc(r.id)}" role="button" tabindex="0"` : ''}><b>${esc(r.x.name)}</b><small>${esc([r.x.year, (r.x.plats || []).slice(0, 4).join(', ')].filter(Boolean).join(' · '))}</small></span>
       <span class="tst">${r.g ? stLabel(r.g.status) + (r.g.rating ? ` <span class="mut">★ ${esc(r.g.rating)}</span>` : '') : `<button type="button" class="ghost" data-twish="${r.i}">+ Wishlist</button>`}</span></li>`).join('')}</ol>
-    <p class="mut tfoot">${{ mc: 'Oceny Metacritic według <a href="https://rawg.io" target="_blank" rel="noopener">RAWG</a>.', oc: 'Oceny: <a href="https://opencritic.com" target="_blank" rel="noopener">OpenCritic</a>.', rawg: 'Oceny graczy <a href="https://rawg.io" target="_blank" rel="noopener">RAWG</a> (0–5).' }[topSrc]} Dopasowanie do kolekcji po tytule – gdy gra się nie dopasowała, sprawdź pisownię tytułu na półce.</p>`;
+    <p class="mut tfoot">${{ mc: T && T.items[0] && T.items[0].via === 'mc' ? 'Lista „Best Games of All Time” z <a href="https://www.metacritic.com" target="_blank" rel="noopener">Metacritic</a>.' : 'Oceny Metacritic według danych <a href="https://rawg.io" target="_blank" rel="noopener">RAWG</a> – mogą różnić się od strony Metacritic; zaktualizuj Workera, żeby pobierać prawdziwą listę.', oc: 'Oceny: <a href="https://opencritic.com" target="_blank" rel="noopener">OpenCritic</a>.', rawg: 'Oceny graczy <a href="https://rawg.io" target="_blank" rel="noopener">RAWG</a> (0–5).' }[topSrc]} Dopasowanie do kolekcji po tytule – gdy gra się nie dopasowała, sprawdź pisownię tytułu na półce.</p>`;
 }
 $('topOut').addEventListener('click', e => {
   const s2 = e.target.closest('[data-tsrc]'); if (s2) { topSrc = s2.dataset.tsrc; renderTop(); return; }
