@@ -886,6 +886,7 @@ function boardDrop(id, to, beforeId) {
   });
   B.addEventListener('keydown', e => { const c = e.target.closest('.bcard'); if (c && e.key === 'Enter' && e.target === c) gameForm(c.dataset.bid); });
   $('bq').addEventListener('input', () => renderBoard());
+  $('tonightBtn').onclick = tonightDlg;
   $('v-tablica').addEventListener('click', e => {
     const p = e.target.closest('[data-bpf]'); if (p) { bPf.has(p.dataset.bpf) ? bPf.delete(p.dataset.bpf) : bPf.add(p.dataset.bpf); renderBoard(); return; }
     const an = e.target.closest('[data-bnext]'); if (an) { e.stopPropagation(); addNext([an.dataset.bnext]); return; }
@@ -896,6 +897,86 @@ function boardDrop(id, to, beforeId) {
 setTimeout(() => { if (Store.steam.ggKey && Date.now() - (Store.settings.priceTs || 0) > 12 * 3600e3 && Store.list().some(([, g]) => g.status === 'wish')) refreshPrices(true); }, 4000);
 const applyTheme = t => { document.documentElement.dataset.theme = t || 'dark'; };
 
+
+/* ---------- Co dziś zagrać? – losowanie z sensem ---------- */
+const TONIGHT_T = [['', 'Obojętnie'], ['short', 'Godzinka'], ['eve', 'Wieczór'], ['long', 'Dłuższe granie']];
+let tnSkip = new Set();
+function tonightPool() {
+  return Store.list().filter(([, g]) => ['backlog', 'playing', 'shelved'].includes(g.status) && !JUNK.test(g.title));
+}
+function tonightScore(g, o, recentG) {
+  const h = (g.hltb || {}).main || 0, c = criticOf(g).v, why = [];
+  let w = 1;
+  if (g.status === 'playing') { w += 2.2; why.push('już w to grasz'); }
+  if (g.next) { w += 3 - Math.min(2, (g.next - 1) * 0.4); why.push('Play Next #' + g.next); }
+  if (g.priority) { w += 2.5; why.push('★ priorytet'); }
+  if (c) { w += Math.max(0, (c - 65) / 10); if (c >= 85) why.push(criticOf(g).l); }
+  if (g.status === 'shelved') { w *= 0.7; why.push('odłożona – może czas wrócić'); }
+  const ageY = g.added ? (Date.now() - Date.parse(g.added)) / 31536e6 : 0;
+  if (g.status === 'backlog' && ageY >= 2) { w += Math.min(1.5, ageY * 0.3); why.push('czeka od ' + g.added.slice(0, 4)); }
+  // czas na dziś a długość gry
+  if (o.t === 'short') { if (g.status === 'playing') w *= 1.3; else if (h && h <= 6) { w *= 1.8; why.unshift(`HLTB ${h} h – na krótkie sesje`); } else if (h > 25) w *= 0.45; }
+  if (o.t === 'eve') { if (h && h <= 15) { w *= 1.4; why.unshift(`HLTB ${h} h – kilka wieczorów`); } else if (h > 50) w *= 0.7; }
+  if (o.t === 'long') { if (h >= 20) { w *= 1.5; why.unshift(`HLTB ${h} h – coś na dłużej`); } else if (h && h < 6) w *= 0.6; }
+  // klimat
+  const gen = genresOf(g);
+  if (o.mood) { if (gen.includes(o.mood)) { w *= 3; why.unshift('w klimacie: ' + o.mood); } else w *= 0.15; }
+  // różnorodność: mniej tego, co ostatnio ukończone/grane
+  else if (gen.length && gen.every(x => recentG.has(x))) w *= 0.7;
+  return { w: Math.max(0.05, w), why };
+}
+function tonightPick(o) {
+  const all = Store.list(), cut = Date.now() - 60 * 864e5;
+  const recentG = new Set(all.filter(([, g]) => FINISHED.includes(g.status) && Date.parse(g.finished || '') > cut).flatMap(([, g]) => genresOf(g)));
+  let pool = tonightPool().filter(([id, g]) => !tnSkip.has(id) && (!o.pf || platsOf(g).includes(o.pf)))
+    .map(([id, g]) => ({ id, g, ...tonightScore(g, o, recentG) }));
+  const out = [];
+  while (out.length < 3 && pool.length) {
+    const tot = pool.reduce((a, x) => a + x.w, 0); let r = Math.random() * tot, k = 0;
+    while (k < pool.length - 1 && (r -= pool[k].w) > 0) k++;
+    const p = pool.splice(k, 1)[0]; out.push(p);
+    const pg = genresOf(p.g);
+    pool = pool.map(x => pg.length && genresOf(x.g).some(y => pg.includes(y)) ? { ...x, w: x.w * 0.5 } : x); // trzy różne propozycje
+  }
+  return out;
+}
+function tonightDlg() {
+  const S = Store.settings.tonight || {}, o = { t: S.t || '', pf: S.pf || '', mood: S.mood || '' };
+  const pool = tonightPool();
+  const pfs = [...new Set(pool.flatMap(([, g]) => platsOf(g)).filter(Boolean))].sort();
+  const gc = new Map(); pool.forEach(([, g]) => genresOf(g).forEach(x => gc.set(x, (gc.get(x) || 0) + 1)));
+  const moods = [...gc].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([x]) => x);
+  if (o.pf && !pfs.includes(o.pf)) o.pf = ''; if (o.mood && !moods.includes(o.mood)) o.mood = '';
+  tnSkip = new Set();
+  const chip = (k, v, l) => `<button type="button" data-tn="${k}" data-v="${esc(v)}" aria-pressed="${o[k] === v}">${esc(l)}</button>`;
+  openDlg(`<h2>🎲 Co dziś zagrać?</h2>
+    <p class="mut" style="font-size:14px;margin-top:-6px">Trzy propozycje z backlogu, rozpoczętych i odłożonych gier. Losowanie z wagami: Play Next, priorytet, oceny krytyków, czas oczekiwania i to, ile masz dziś czasu.</p>
+    <div class="tnf"><span class="mut">Ile masz czasu</span><div class="tch">${TONIGHT_T.map(([v, l]) => chip('t', v, l)).join('')}</div></div>
+    ${pfs.length > 1 ? `<div class="tnf"><span class="mut">Platforma</span><div class="tch">${chip('pf', '', 'Każda')}${pfs.map(p => chip('pf', p, p)).join('')}</div></div>` : ''}
+    ${moods.length ? `<div class="tnf"><span class="mut">Klimat</span><div class="tch">${chip('mood', '', 'Zaskocz mnie')}${moods.map(m => chip('mood', m, m)).join('')}</div></div>` : ''}
+    <div id="tnOut" class="tnout"></div>
+    <div class="dbtn"><button type="button" id="tnX">Zamknij</button><button type="button" class="pri" id="tnGo">🎲 Losuj ponownie</button></div>`, 'tnd');
+  const draw = () => {
+    Store.setSettings({ tonight: { ...o } });
+    const picks = tonightPick(o), el = $('tnOut');
+    if (!picks.length) { el.innerHTML = `<div class="empty">Brak gier pasujących do tych ustawień${tnSkip.size ? ' (pominięte: ' + tnSkip.size + ')' : ''}.</div>`; return; }
+    el.innerHTML = picks.map(p => `<div class="tnc" data-tid="${esc(p.id)}"><div class="tncv">${cover(p.g)}</div><div class="tnb">
+      <b role="button" tabindex="0" data-topen="${esc(p.id)}">${p.g.priority ? '<span class="star">★</span> ' : ''}${esc(p.g.title)}</b>
+      <small class="mut">${esc([(ST[p.g.status] || p.g.status), pfText(p.g), (p.g.hltb || {}).main ? 'HLTB ' + p.g.hltb.main + ' h' : '', p.g.hours ? 'grane ' + p.g.hours + ' h' : ''].filter(Boolean).join(' · '))}</small>
+      ${p.why.length ? `<div class="tnwhy">${p.why.slice(0, 3).map(x => `<span>${esc(x)}</span>`).join('')}</div>` : ''}
+      <div class="tnact">${p.g.status !== 'playing' ? `<button type="button" class="pri" data-tplay="${esc(p.id)}">Gram dziś</button>` : `<button type="button" class="pri" data-topen="${esc(p.id)}">Otwórz</button>`}${!p.g.next ? `<button type="button" data-tnext="${esc(p.id)}">+ Play Next</button>` : ''}<button type="button" class="ghost" data-tskip="${esc(p.id)}">Nie dziś</button></div>
+    </div></div>`).join('');
+  };
+  $('dlg').addEventListener('click', e => {
+    const c = e.target.closest('[data-tn]'); if (c) { o[c.dataset.tn] = c.dataset.v; $('dlg').querySelectorAll(`[data-tn="${c.dataset.tn}"]`).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === o[c.dataset.tn]))); draw(); return; }
+    const pl = e.target.closest('[data-tplay]'); if (pl) { const id = pl.dataset.tplay; closeDlg(); boardDrop(id, 'playing'); return; }
+    const nx = e.target.closest('[data-tnext]'); if (nx) { addNext([nx.dataset.tnext]); nx.remove(); return; }
+    const sk = e.target.closest('[data-tskip]'); if (sk) { tnSkip.add(sk.dataset.tskip); draw(); return; }
+    const op = e.target.closest('[data-topen]'); if (op) { gameForm(op.dataset.topen); return; }
+  });
+  $('tnX').onclick = closeDlg; $('tnGo').onclick = draw;
+  draw();
+}
 /* ---------- Plan grania ---------- */
 const PLAN_W = [['pri', '★ Priorytet w backlogu'], ['score', 'Oceny krytyków i graczy'], ['short', 'Krótkie gry najpierw'], ['age', 'Najdłużej czekające'], ['div', 'Różnorodność gatunków'], ['mix', 'Przeplatanie długich i krótkich']];
 const PLAN_PRESETS = {

@@ -32,6 +32,7 @@ Twoja prywatna aplikacja do kolekcji gier i backlogu. Działa na Windows i Andro
 - **Rok w grach:** Statystyki → „Rok w grach →” (albo „Podsumowanie roku” na Tablicy) – ukończone gry i godziny, porównanie z poprzednim rokiem, pierwsza i ostatnia gra, Twoje top 5, miesiące, najdłuższa i najkrótsza, platformy, gatunki i bilans. „Zapisz jako PDF” drukuje stronę do pliku.
 - **Najlepsze gry wszech czasów:** Statystyki → „Najlepsze gry →”. Trzy listy do przełączania, każda odświeżana ręcznie („Odśwież”) i synchronizowana przez Dysk:
 - **Nadchodzące premiery:** w „Najlepsze i nadchodzące” → „Nadchodzące”: najbardziej wyczekiwane gry z premierą w ciągu 12 miesięcy (RAWG, wymaga klucza RAWG), pogrupowane po miesiącach lub posortowane wg popularności, z filtrem platform i przyciskiem „+ Wishlist”.
+- **Co dziś zagrać?** – przycisk na Tablicy. Losuje 3 różne propozycje z backlogu, rozpoczętych i odłożonych gier. Wagi: Play Next, priorytet, oceny krytyków, jak długo gra czeka, a do tego ile masz dziś czasu (HLTB), platforma i klimat (gatunek). „Gram dziś” zmienia status na Playing, „Nie dziś” podmienia propozycję.
   - **Metacritic 100** – lista „Best Games of All Time” z metacritic.com (pobiera Worker); bez nowego Workera aplikacja użyje ocen Metacritic z RAWG, które bywają nieaktualne,
   - **OpenCritic 100** – lista „Best Games of All Time” z OpenCritic (pobiera Worker),
   - **RAWG 250** – RAWG nie udostępnia w API swojej listy „All time top 250”, więc aplikacja bierze 1000 najczęściej dodawanych gier i wybiera 250 z najwyższą oceną graczy (min. 300 ocen).
