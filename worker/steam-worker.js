@@ -15,6 +15,7 @@
  *   GG_DEALS_KEY   (Secret)  – opcjonalnie: klucz API GG.deals (inaczej aplikacja wysyła swój)
  *
  * Ceny: GET /?gg=APPID,APPID… zwraca odpowiedź API GG.deals (region pl).
+ * Osiągnięcia Steam: GET /?ach=APPID,APPID… (do 40) → {data:{appid:[zdobyte,wszystkie]}}.
  * Steam App ID po tytule: GET /?steamsearch=tytuł → {items:[{id,name}]}.
  * Top 100 OpenCritic: GET /?octop=1 → {items:[{id,name,slug,score,date}]}.
  * Top 100 Metacritic: GET /?mctop=1 → lista „Best Games of All Time” z metacritic.com (2 strony po 50).
@@ -116,6 +117,22 @@ export default {
       const r = await fetch(`https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(term)}&l=english&cc=pl`);
       const body = await r.json().catch(() => null);
       return json({ items: ((body && body.items) || []).filter(x => x.type === 'app').slice(0, 10).map(x => ({ id: x.id, name: x.name })) });
+    }
+    if (url.searchParams.has('ach')) {
+      if (!env.STEAM_API_KEY || !env.STEAM_ID) return json({ error: 'Brak STEAM_API_KEY lub STEAM_ID w ustawieniach Workera' }, 500);
+      // limit Cloudflare: 50 zapytań na jedno wywołanie Workera
+      const ids = url.searchParams.get('ach').split(',').filter(x => /^\d+$/.test(x)).slice(0, 40), data = {};
+      let priv = false;
+      await Promise.all(ids.map(async id => {
+        try {
+          const r = await fetch(`https://api.steampowered.com/ISteamUserStats/GetPlayerAchievements/v1/?appid=${id}&key=${env.STEAM_API_KEY}&steamid=${env.STEAM_ID}`);
+          const b = await r.json().catch(() => null), a = b && b.playerstats && b.playerstats.achievements;
+          if (r.status === 403 || (b && b.playerstats && /private/i.test(b.playerstats.error || ''))) priv = true;
+          data[id] = Array.isArray(a) && a.length ? [a.filter(x => x.achieved).length, a.length] : null;
+        } catch (_) { data[id] = null; }
+      }));
+      if (priv && Object.values(data).every(v => !v)) return json({ error: 'Steam nie udostępnia osiągnięć – ustaw w prywatności Steam „Szczegóły gier” na Publiczne' }, 403);
+      return json({ data });
     }
     if (url.searchParams.has('gg')) {
       const ids = url.searchParams.get('gg').split(',').filter(x => /^\d+$/.test(x)).slice(0, 100);

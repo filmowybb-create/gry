@@ -1316,7 +1316,8 @@ function details(g) {
   const ptE = Object.entries(g.pt || {}).filter(([, v]) => v);
   if (ptE.length) rows.push(['Czas gry wg źródeł', ptE.map(([k, v]) => (PTL[k] || k) + ' ' + v + ' h').join(', ') + (g.hoursManual ? ' (na półce: wpisane ręcznie)' : '')]);
   if (g.lastPlayed) rows.push(['Ostatnio grane', fmt(g.lastPlayed)]);
-  if (g.achievements) rows.push(['Osiągnięcia', g.achievements[0] + ' / ' + g.achievements[1]]);
+  const achs = [g.achSteam && g.achSteam[1] ? `Steam ${g.achSteam[0]} / ${g.achSteam[1]}${g.achSteam[0] === g.achSteam[1] ? ' 🏆' : ''}` : '', g.achievements ? `${g.achSteam && g.achSteam[1] ? 'Exophase ' : ''}${g.achievements[0]} / ${g.achievements[1]}` : ''].filter(Boolean);
+  if (achs.length) rows.push(['Osiągnięcia', achs.join(' · ')]);
   if (g.ggTags && g.ggTags.length) rows.push(['Tagi GG.deals', g.ggTags.join(', ')]);
   const rw = g.rawg || {};
   if (rw.rating) rows.push(['RAWG', 'gracze ' + rw.rating + ' / 5' + (rw.ratings ? ' (' + rw.ratings + ' ocen)' : '')]);
@@ -1653,7 +1654,7 @@ function mergePlan(mainId, ids) {
     const opt = Object.entries(o.pt || {});
     for (const [k, v] of opt) n.pt[k] = Math.max(n.pt[k] || 0, v);
     if (!opt.length && o.hours) n.pt['inne:' + o.platform] = Math.max(n.pt['inne:' + o.platform] || 0, o.hours);
-    for (const f of ['steamAppId', 'cover', 'rawg', 'hltb', 'ggSlug', 'rating', 'achievements', 'familyOwner']) if (n[f] == null && o[f] != null) n[f] = o[f];
+    for (const f of ['steamAppId', 'cover', 'rawg', 'hltb', 'ggSlug', 'rating', 'achievements', 'achSteam', 'familyOwner']) if (n[f] == null && o[f] != null) n[f] = o[f];
     for (const [k, v] of Object.entries(o.scores || {})) if (n.scores[k] == null && v != null) n.scores[k] = v;
     if (o.lastPlayed && o.lastPlayed > (n.lastPlayed || '')) n.lastPlayed = o.lastPlayed;
     if (!n.started && o.started) n.started = o.started;
@@ -1882,6 +1883,7 @@ async function steamImport() {
     ${famNew.length ? `<div class="acts"><button data-s="fam:all">Zaznacz wszystkie</button><button data-s="fam:none">Odznacz</button></div>
     <div class="imp">${rows(famNew, 'fam', false, s => s.owners.join(', '))}</div>` : ''}` : ''}
     ${fresh.length || famNew.length ? `<div class="f" style="margin-top:12px"><label>Status nowych gier<select id="iSt">${Object.entries(ST).map(([k, l]) => `<option value="${k}">${l} – ${ST_HINT[k]}</option>`).join('')}</select></label></div>` : ''}
+    <label class="ck" style="margin-top:12px"><input type="checkbox" id="iAch" ${Store.settings.steamAch === false ? '' : 'checked'}> Pobierz też osiągnięcia Steam (gry, w które grałeś; tylko zmienione od ostatniego razu)</label>
     <div class="dbtn"><button id="iCancel">Anuluj</button><button class="pri" id="iGo">Zapisz</button></div>`);
   const boxes = k => [...$('dlg').querySelectorAll(`.imp input[data-k="${k}"]`)];
   const label = () => { const n = [...boxes('own'), ...boxes('fam')].filter(b => b.checked).length; $('iGo').textContent = n ? `Importuj ${n} ${plural(n)}` : upd.length ? 'Zapisz zmiany' : 'Zamknij'; };
@@ -1902,9 +1904,35 @@ async function steamImport() {
       title: s.name, platform: 'PC', format: 'Rodzina Steam', familyOwner: s.owners.join(', '), status, steamAppId: s.appid, added: today(), source: 'steam-family',
     }]);
     if (upd.length || add.length || addF.length) Store.putMany([...upd, ...add, ...addF]);
+    const wantAch = $('iAch').checked; Store.setSettings({ steamAch: wantAch });
     closeDlg();
     if (upd.length || add.length || addF.length) toast(`Dodano ${add.length + addF.length}, zaktualizowano ${upd.length}`);
+    if (wantAch) setTimeout(steamAchievements, 600);
   };
+}
+// osiągnięcia Steam przez Workera: tylko gry z czasem gry, i tylko gdy czas się zmienił od ostatniego pobrania
+let achBusy = false;
+async function steamAchievements() {
+  if (achBusy) return; achBusy = true;
+  const W = Store.steam;
+  try {
+    const todo = Store.list().filter(([, g]) => g.steamAppId && (g.pt || {}).steam > 0 && (!g.achSteam || g.achSteam[2] !== g.pt.steam));
+    if (!todo.length) return;
+    let done = 0, got = 0;
+    for (let i = 0; i < todo.length; i += 40) {
+      const chunk = todo.slice(i, i + 40);
+      let r;
+      try { r = await fetch(`${W.workerUrl}/?ach=${chunk.map(([, g]) => g.steamAppId).join(',')}`, { headers: { 'X-Token': W.token || '' } }); }
+      catch (_) { throw new Error('Worker nie odpowiada'); }
+      const j = await r.json().catch(() => null);
+      if (!r.ok || !j || !j.data) throw new Error((j && j.error) || (r.status === 200 ? 'Worker ma stary kod – wklej nowy z worker/steam-worker.js' : 'Worker: błąd ' + r.status));
+      Store.putMany(chunk.map(([id]) => { const g = Store.get(id), a = j.data[String(g.steamAppId)]; if (a) got++; return [id, { ...g, achSteam: a ? [a[0], a[1], g.pt.steam] : [0, 0, g.pt.steam] }]; }));
+      done += chunk.length;
+      if (todo.length > 40) toast(`Osiągnięcia Steam: ${done} z ${todo.length}…`);
+    }
+    toast(`Osiągnięcia Steam: pobrane dla ${got} ${plural(got)}`);
+  } catch (e) { toast('Osiągnięcia Steam: ' + e.message); }
+  finally { achBusy = false; }
 }
 
 /* ---------- GG.deals ---------- */
