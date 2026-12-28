@@ -16,6 +16,7 @@
  *
  * Ceny: GET /?gg=APPID,APPID… zwraca odpowiedź API GG.deals (region pl).
  * Steam App ID po tytule: GET /?steamsearch=tytuł → {items:[{id,name}]}.
+ * Top 100 OpenCritic: GET /?octop=1 → {items:[{id,name,slug,score,date}]}.
  */
 const API = 'https://api.steampowered.com';
 async function steam(path, params, key) {
@@ -65,6 +66,17 @@ export default {
     if (req.method !== 'GET') return json({ error: 'Tylko GET' }, 405);
     if (!env.APP_TOKEN || req.headers.get('X-Token') !== env.APP_TOKEN) return json({ error: 'Zły token aplikacji' }, 401);
     const url = new URL(req.url);
+    if (url.searchParams.has('octop')) {
+      const items = [], H = { 'Origin': 'https://opencritic.com', 'Referer': 'https://opencritic.com/', 'User-Agent': 'Mozilla/5.0 (polka-gier)', 'Accept': 'application/json' };
+      for (let skip = 0; skip < 100; skip += 20) {
+        const r = await fetch(`https://api.opencritic.com/api/game?platforms=all&time=all&sort=score&order=desc&skip=${skip}`, { headers: H });
+        const body = await r.json().catch(() => null);
+        if (!r.ok || !Array.isArray(body)) return json({ error: 'OpenCritic odrzucił zapytanie (' + r.status + ')' }, 502);
+        body.forEach(g => items.push({ id: g.id, name: g.name, slug: g.url && g.url.split('/').pop() || '', score: g.topCriticScore, date: g.firstReleaseDate || '' }));
+        if (body.length < 20) break;
+      }
+      return json({ items });
+    }
     if (url.searchParams.has('steamsearch')) {
       const term = (url.searchParams.get('steamsearch') || '').slice(0, 100);
       const r = await fetch(`https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(term)}&l=english&cc=pl`);

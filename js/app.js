@@ -159,7 +159,7 @@ function checkIncoming() {
 }
 
 /* ---------- nawigacja ---------- */
-const VIEWS = ['tablica', 'polka', 'listy', 'dziennik', 'plan', 'statystyki', 'rok', 'porzadki'];
+const VIEWS = ['tablica', 'polka', 'listy', 'dziennik', 'plan', 'statystyki', 'rok', 'porzadki', 'top'];
 let curListId = null;
 const stHidden = new Set();
 try { JSON.parse(localStorage.getItem('gry-sthidden') || '[]').forEach(x => stHidden.add(x)); } catch (_) { }
@@ -182,6 +182,7 @@ function render() {
   else if (curView === 'tablica') renderBoard();
   else if (curView === 'rok') renderWrap();
   else if (curView === 'porzadki') renderClean();
+  else if (curView === 'top') renderTop();
   else renderShelf();
 }
 
@@ -351,6 +352,58 @@ $('selSt').onchange = e => {
   selected.clear(); render();
   toast(`Zmieniono status ${ids.length} ${plural(ids.length)} na ${ST[s]}`, () => Store.putMany(prev));
 };
+/* ---------- Top 100 krytyków (Metacritic przez RAWG, OpenCritic przez Workera) ---------- */
+let topSrc = 'mc', topF = 'all';
+async function refreshTop(src) {
+  const btn = $('topRef'); if (btn) { btn.disabled = true; btn.textContent = 'Pobieram…'; }
+  try {
+    let items = [];
+    if (src === 'mc') {
+      const key = Store.steam.rawgKey; if (!key) throw new Error('potrzebny klucz RAWG (Import → Oceny z RAWG)');
+      for (let p = 1; p <= 3 && items.length < 100; p++) {
+        const j = await rawgGet(`games?ordering=-metacritic&metacritic=1,100&page_size=40&page=${p}`, key);
+        (j.results || []).forEach(m => { if (m.metacritic && !items.some(x => x.rid === m.id)) items.push({ name: m.name, score: m.metacritic, year: (m.released || '').slice(0, 4), rid: m.id, slug: m.slug, img: m.background_image || '', genres: (m.genres || []).map(x => x.name), plats: (m.parent_platforms || []).map(x => x.platform.name) }); });
+      }
+    } else {
+      const W = Store.steam; if (!W.workerUrl) throw new Error('potrzebny Worker (Import → Steam)');
+      let r; try { r = await fetch(`${W.workerUrl}/?octop=1`, { headers: { 'X-Token': W.token || '' } }); } catch (_) { throw new Error('Worker ma stary kod – wklej nowy z worker/steam-worker.js'); }
+      const j = await r.json().catch(() => null);
+      if (!r.ok || !j || !j.items) throw new Error((j && j.error) || 'Worker: błąd ' + r.status + ' (czy ma nowy kod?)');
+      items = j.items.map(x => ({ name: x.name, score: Math.round(x.score), year: (x.date || '').slice(0, 4), oid: x.id, url: x.id ? `https://opencritic.com/game/${x.id}/${x.slug || '-'}` : '' }));
+    }
+    items = items.slice(0, 100);
+    if (!items.length) throw new Error('pusta lista');
+    Store.setSteam({ ['top_' + src]: { ts: Date.now(), items } });
+    toast(`Top ${items.length}: ${src === 'mc' ? 'Metacritic' : 'OpenCritic'} odświeżone`);
+  } catch (e) { toast('Nie udało się pobrać listy: ' + e.message); renderTop(); }
+}
+function renderTop() {
+  const T = Store.steam['top_' + topSrc], out = $('topOut');
+  document.querySelectorAll('[data-tsrc]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tsrc === topSrc)));
+  const head = `<div class="ttools"><div class="seg2" role="group" aria-label="Źródło"><button type="button" data-tsrc="mc" aria-pressed="${topSrc === 'mc'}">Metacritic</button><button type="button" data-tsrc="oc" aria-pressed="${topSrc === 'oc'}">OpenCritic</button></div>
+    <span class="mut tts">${T ? 'Lista z ' + fmt(new Date(T.ts).toISOString().slice(0, 10)) : 'Lista jeszcze nie pobrana'}</span><button type="button" class="pri" id="topRef">${T ? 'Odśwież' : 'Pobierz listę'}</button></div>`;
+  if (!T) { out.innerHTML = head + `<div class="empty">Kliknij „Pobierz listę”. ${topSrc === 'mc' ? 'Metacritic: najwyżej oceniane gry wszech czasów według danych RAWG (potrzebny klucz RAWG).' : 'OpenCritic: najwyżej oceniane gry wszech czasów; pobiera je Twój Worker (potrzebny nowy kod Workera).'}</div>`; return; }
+  const all = Store.list(), idx = titleIndex(all), byRawg = new Map(all.filter(([, g]) => (g.rawg || {}).id).map(([id, g]) => [g.rawg.id, id]));
+  const rows = T.items.map((x, i) => { const c = (x.rid && byRawg.get(x.rid)) || matchTitle(idx, x.name, null) || ((idx.get(norm(ggClean(x.name))) || [])[0] || [])[0] || null; return { x, i, id: c, g: c ? Store.get(c) : null }; });
+  const own = rows.filter(r => r.g && r.g.status !== 'wish'), fin = own.filter(r => FINISHED.includes(r.g.status)), bl = own.filter(r => r.g.status === 'backlog'), wl = rows.filter(r => r.g && r.g.status === 'wish');
+  const F = { all: r => true, own: r => r.g && r.g.status !== 'wish', miss: r => !r.g || r.g.status === 'wish', done: r => r.g && FINISHED.includes(r.g.status), bl: r => r.g && r.g.status === 'backlog' };
+  const chips = [['all', 'Wszystkie', rows.length], ['own', 'Mam', own.length], ['done', 'Ukończone', fin.length], ['bl', 'W backlogu', bl.length], ['miss', 'Nie mam', rows.length - own.length]];
+  out.innerHTML = head + `<div class="tsum"><div><b>${own.length}</b><span>z ${rows.length} masz</span></div><div><b>${fin.length}</b><span>ukończone</span></div><div><b>${bl.length}</b><span>w backlogu</span></div><div><b>${wl.length}</b><span>na wishliście</span></div>
+      <div class="tbar" role="img" aria-label="Ukończone ${fin.length}, posiadane ${own.length} z ${rows.length}"><i style="width:${fin.length / rows.length * 100}%;background:var(--s-completed)"></i><i style="width:${(own.length - fin.length) / rows.length * 100}%;background:var(--s-backlog)"></i></div></div>
+    <div class="tch">${chips.map(([k, l, n]) => `<button type="button" data-tf="${k}" aria-pressed="${topF === k}">${l} <span class="mut">${n}</span></button>`).join('')}</div>
+    <ol class="tlist">${rows.filter(F[topF]).map(r => `<li class="${r.g && r.g.status !== 'wish' ? 'own' : ''}"><span class="tr">${r.i + 1}</span><span class="tsc">${esc(r.x.score)}</span>
+      <span class="tt"${r.id ? ` data-open="${esc(r.id)}" role="button" tabindex="0"` : ''}><b>${esc(r.x.name)}</b><small>${esc([r.x.year, (r.x.plats || []).slice(0, 4).join(', ')].filter(Boolean).join(' · '))}</small></span>
+      <span class="tst">${r.g ? stLabel(r.g.status) + (r.g.rating ? ` <span class="mut">★ ${esc(r.g.rating)}</span>` : '') : `<button type="button" class="ghost" data-twish="${r.i}">+ Wishlist</button>`}</span></li>`).join('')}</ol>
+    <p class="mut tfoot">${topSrc === 'mc' ? 'Oceny Metacritic według <a href="https://rawg.io" target="_blank" rel="noopener">RAWG</a>.' : 'Oceny: <a href="https://opencritic.com" target="_blank" rel="noopener">OpenCritic</a>.'} Dopasowanie do kolekcji po tytule – gdy gra się nie dopasowała, sprawdź pisownię tytułu na półce.</p>`;
+}
+$('topOut').addEventListener('click', e => {
+  const s2 = e.target.closest('[data-tsrc]'); if (s2) { topSrc = s2.dataset.tsrc; renderTop(); return; }
+  const f = e.target.closest('[data-tf]'); if (f) { topF = f.dataset.tf; renderTop(); return; }
+  if (e.target.id === 'topRef') { refreshTop(topSrc); return; }
+  const w = e.target.closest('[data-twish]');
+  if (w) { e.stopPropagation(); const x = Store.steam['top_' + topSrc].items[+w.dataset.twish]; addWish({ name: x.name, id: x.rid, slug: x.slug, background_image: x.img, metacritic: topSrc === 'mc' ? x.score : null, oc: topSrc === 'oc' ? x.score : null, genres: (x.genres || []).map(n => ({ name: n })) }); }
+});
+
 /* ---------- Porządki w backlogu ---------- */
 const JUNK = /\b(demo|playtest|beta|test server|public test|soundtrack|ost|dlc|season pass|expansion pass|benchmark|dedicated server|sdk|editor|trial|prologue)\b/i;
 const EDITION = /\b(digital|deluxe|complete|definitive|ultimate|gold|premium|enhanced|anniversary|goty|game of the year|director s cut|directors cut|standard|special|collectors?|legendary|royal|remastered|classic)\b|\b(edition|wydanie)\b|\b(19|20)\d\d\b/g;
@@ -539,7 +592,7 @@ function addWish(m) {
   const all = Store.list(), idx = titleIndex(all), c = idx.get(norm(ggClean(m.name)));
   if (c && c.length) { toast(`„${m.name}” już jest w kolekcji`); return null; }
   const id = Store.newId();
-  Store.put(id, { title: m.name, platform: 'PC', status: 'wish', added: today(), cover: m.background_image || '', rawg: { id: m.id, slug: m.slug, genres: (m.genres || []).map(x => x.name), tags: tagsOf(m), metacritic: m.metacritic || null, released: m.released || '', ts: Date.now() } });
+  Store.put(id, { title: m.name, platform: 'PC', status: 'wish', added: today(), cover: m.background_image || '', ...(m.oc ? { scores: { oc: m.oc } } : {}), ...(m.id ? { rawg: { id: m.id, slug: m.slug, genres: (m.genres || []).map(x => x.name), tags: tagsOf(m), metacritic: m.metacritic || null, released: m.released || '', ts: Date.now() } } : {}) });
   toast(`„${m.name}” na wishliście`, () => Store.remove(id));
   if (Store.steam.ggKey) setTimeout(() => refreshPrices(true), 300);
   return id;
