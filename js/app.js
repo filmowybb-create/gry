@@ -354,7 +354,7 @@ $('selSt').onchange = e => {
 };
 /* ---------- Top 100 krytyków (Metacritic przez RAWG, OpenCritic przez Workera) ---------- */
 let topSrc = 'mc', topF = 'all';
-const TOPN = { mc: 'Metacritic', oc: 'OpenCritic', igdb: 'IGDB', rawg: 'RAWG' };
+const TOPN = { mc: 'Metacritic', oc: 'OpenCritic', rawg: 'RAWG' };
 async function refreshTop(src) {
   const btn = $('topRef'); if (btn) { btn.disabled = true; btn.textContent = 'Pobieram…'; }
   try {
@@ -379,7 +379,7 @@ async function refreshTop(src) {
         .map(m => ({ name: m.name, score: m.rating.toFixed(2), year: (m.released || '').slice(0, 4), rid: m.id, slug: m.slug, img: m.background_image || '', genres: (m.genres || []).map(x => x.name), plats: (m.parent_platforms || []).map(x => x.platform.name) }));
     } else {
       const W = Store.steam; if (!W.workerUrl) throw new Error('potrzebny Worker (Import → Steam)');
-      let r; try { r = await fetch(`${W.workerUrl}/?${src === 'igdb' ? 'igdbtop' : 'octop'}=1`, { headers: { 'X-Token': W.token || '' } }); } catch (_) { throw new Error('Worker ma stary kod – wklej nowy z worker/steam-worker.js'); }
+      let r; try { r = await fetch(`${W.workerUrl}/?octop=1`, { headers: { 'X-Token': W.token || '' } }); } catch (_) { throw new Error('Worker ma stary kod – wklej nowy z worker/steam-worker.js'); }
       const j = await r.json().catch(() => null);
       if (!r.ok || !j || !j.items) throw new Error((j && j.error) || 'Worker: błąd ' + r.status + ' (czy ma nowy kod?)');
       items = j.items.filter(x => x.score != null).map(x => ({ name: x.name, score: Math.round(x.score), year: ((x.date || '').match(/\d{4}/) || [''])[0] || (x.ts ? new Date(x.ts * 1000).getFullYear() : ''), oid: x.id, url: x.id ? `https://opencritic.com/game/${x.id}/${x.slug || '-'}` : '', plats: (x.plats || '').split(',').map(t => t.trim()).filter(Boolean), genres: (x.genres || '').split(',').map(t => t.trim()).filter(Boolean) }));
@@ -393,9 +393,9 @@ async function refreshTop(src) {
 function renderTop() {
   const T = Store.steam['top_' + topSrc], out = $('topOut');
   document.querySelectorAll('[data-tsrc]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tsrc === topSrc)));
-  const head = `<div class="ttools"><div class="seg2" role="group" aria-label="Źródło">${[['mc', 'Metacritic 100'], ['oc', 'OpenCritic 100'], ['igdb', 'IGDB 100'], ['rawg', 'RAWG 250']].map(([k, l]) => `<button type="button" data-tsrc="${k}" aria-pressed="${topSrc === k}">${l}</button>`).join('')}</div>
+  const head = `<div class="ttools"><div class="seg2" role="group" aria-label="Źródło">${[['mc', 'Metacritic 100'], ['oc', 'OpenCritic 100'], ['rawg', 'RAWG 250']].map(([k, l]) => `<button type="button" data-tsrc="${k}" aria-pressed="${topSrc === k}">${l}</button>`).join('')}</div>
     <span class="mut tts">${T ? 'Lista z ' + fmt(new Date(T.ts).toISOString().slice(0, 10)) : 'Lista jeszcze nie pobrana'}</span><button type="button" class="pri" id="topRef">${T ? 'Odśwież' : 'Pobierz listę'}</button></div>`;
-  const DESC = { mc: 'Metacritic: najwyżej oceniane gry wszech czasów według danych RAWG (potrzebny klucz RAWG).', oc: 'OpenCritic: lista „Best Games of All Time”; pobiera ją Twój Worker (potrzebny nowy kod Workera).', igdb: 'IGDB: gry z najwyższą łączną oceną (krytycy i gracze, co najmniej 100 ocen); pobiera je Twój Worker – potrzebny nowy kod i klucze IGDB (README → Top 100 krytyków).', rawg: 'RAWG: 250 popularnych gier z najwyższą oceną graczy RAWG (z 1000 najczęściej dodawanych, min. 300 ocen; potrzebny klucz RAWG, pobieranie trwa kilkanaście sekund).' };
+  const DESC = { mc: 'Metacritic: najwyżej oceniane gry wszech czasów według danych RAWG (potrzebny klucz RAWG).', oc: 'OpenCritic: lista „Best Games of All Time”; pobiera ją Twój Worker (potrzebny nowy kod Workera).', rawg: 'RAWG: 250 popularnych gier z najwyższą oceną graczy RAWG (z 1000 najczęściej dodawanych, min. 300 ocen; potrzebny klucz RAWG, pobieranie trwa kilkanaście sekund).' };
   if (!T) { out.innerHTML = head + `<div class="empty">Kliknij „Pobierz listę”. ${DESC[topSrc]}</div>`; return; }
   const all = Store.list(), idx = titleIndex(all), byRawg = new Map(all.filter(([, g]) => (g.rawg || {}).id).map(([id, g]) => [g.rawg.id, id]));
   const rows = T.items.map((x, i) => { const c = (x.rid && byRawg.get(x.rid)) || matchTitle(idx, x.name, null) || ((idx.get(norm(ggClean(x.name))) || [])[0] || [])[0] || null; return { x, i, id: c, g: c ? Store.get(c) : null }; });
@@ -408,7 +408,7 @@ function renderTop() {
     <ol class="tlist">${rows.filter(F[topF]).map(r => `<li class="${r.g && r.g.status !== 'wish' ? 'own' : ''}"><span class="tr">${r.i + 1}</span><span class="tsc">${esc(r.x.score)}</span>
       <span class="tt"${r.id ? ` data-open="${esc(r.id)}" role="button" tabindex="0"` : ''}><b>${esc(r.x.name)}</b><small>${esc([r.x.year, (r.x.plats || []).slice(0, 4).join(', ')].filter(Boolean).join(' · '))}</small></span>
       <span class="tst">${r.g ? stLabel(r.g.status) + (r.g.rating ? ` <span class="mut">★ ${esc(r.g.rating)}</span>` : '') : `<button type="button" class="ghost" data-twish="${r.i}">+ Wishlist</button>`}</span></li>`).join('')}</ol>
-    <p class="mut tfoot">${{ mc: 'Oceny Metacritic według <a href="https://rawg.io" target="_blank" rel="noopener">RAWG</a>.', oc: 'Oceny: <a href="https://opencritic.com" target="_blank" rel="noopener">OpenCritic</a>.', igdb: 'Oceny: <a href="https://www.igdb.com" target="_blank" rel="noopener">IGDB</a> (łączna ocena krytyków i graczy, 0–100).', rawg: 'Oceny graczy <a href="https://rawg.io" target="_blank" rel="noopener">RAWG</a> (0–5).' }[topSrc]} Dopasowanie do kolekcji po tytule – gdy gra się nie dopasowała, sprawdź pisownię tytułu na półce.</p>`;
+    <p class="mut tfoot">${{ mc: 'Oceny Metacritic według <a href="https://rawg.io" target="_blank" rel="noopener">RAWG</a>.', oc: 'Oceny: <a href="https://opencritic.com" target="_blank" rel="noopener">OpenCritic</a>.', rawg: 'Oceny graczy <a href="https://rawg.io" target="_blank" rel="noopener">RAWG</a> (0–5).' }[topSrc]} Dopasowanie do kolekcji po tytule – gdy gra się nie dopasowała, sprawdź pisownię tytułu na półce.</p>`;
 }
 $('topOut').addEventListener('click', e => {
   const s2 = e.target.closest('[data-tsrc]'); if (s2) { topSrc = s2.dataset.tsrc; renderTop(); return; }
