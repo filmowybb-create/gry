@@ -686,7 +686,7 @@ async function similarDlg(id) {
   openDlg(`<h2>Podobne do: ${esc(g.title)}</h2>
     <div id="simBody"><p class="mut">Szukam podobnych gier…</p></div>
     <div class="dbtn"><button type="button" id="simBack">← Wróć do gry</button><button class="pri" type="button" id="simX">Zamknij</button></div>`, 'simd');
-  $('simBack').onclick = () => gameForm(id); $('simX').onclick = closeDlg;
+  $('simBack').onclick = () => gameView(id); $('simX').onclick = closeDlg;
   const body = $('simBody');
   let src = { tags: (g.rawg || {}).tags || [], genres: genresOf(g).map(x => x.toLowerCase()), series: new Set(), cands: [], err: '' };
   if (key) {
@@ -884,7 +884,7 @@ function boardDrop(id, to, beforeId) {
     e.preventDefault(); const c = e.target.closest('.bcard'), id = dragId; dragId = null;
     boardDrop(id, col2.dataset.col, col2.dataset.col === 'next' && c ? c.dataset.bid : null);
   });
-  B.addEventListener('keydown', e => { const c = e.target.closest('.bcard'); if (c && e.key === 'Enter' && e.target === c) gameForm(c.dataset.bid); });
+  B.addEventListener('keydown', e => { const c = e.target.closest('.bcard'); if (c && e.key === 'Enter' && e.target === c) gameView(c.dataset.bid); });
   $('bq').addEventListener('input', () => renderBoard());
   $('tonightBtn').onclick = tonightDlg;
   $('v-tablica').addEventListener('click', e => {
@@ -972,7 +972,7 @@ function tonightDlg() {
     const pl = e.target.closest('[data-tplay]'); if (pl) { const id = pl.dataset.tplay; closeDlg(); boardDrop(id, 'playing'); return; }
     const nx = e.target.closest('[data-tnext]'); if (nx) { addNext([nx.dataset.tnext]); nx.remove(); return; }
     const sk = e.target.closest('[data-tskip]'); if (sk) { tnSkip.add(sk.dataset.tskip); draw(); return; }
-    const op = e.target.closest('[data-topen]'); if (op) { gameForm(op.dataset.topen); return; }
+    const op = e.target.closest('[data-topen]'); if (op) { gameView(op.dataset.topen); return; }
   });
   $('tnX').onclick = closeDlg; $('tnGo').onclick = draw;
   draw();
@@ -1229,7 +1229,7 @@ function mergePick(id) {
     $('mpL').innerHTML = list.length ? list.map(([x, o]) => `<button type="button" class="mpi" data-mp="${esc(x)}"><b>${esc(o.title)}</b><span class="mut">${sibLine(o)}</span></button>`).join('') : `<p class="mut" style="padding:8px">${q ? 'Brak gier pasujących do wyszukiwania.' : 'Nie widzę podobnych tytułów – wpisz fragment nazwy drugiej gry.'}</p>`;
   };
   draw(); $('mpQ').oninput = draw; $('mpQ').focus();
-  $('mpBack').onclick = () => gameForm(id);
+  $('mpBack').onclick = () => gameView(id);
   $('mpL').onclick = e => { const b = e.target.closest('[data-mp]'); if (b) mergeDlg([id, b.dataset.mp], id); };
 }
 $('selMerge').onclick = () => { if (selected.size < 2) return; const ids = [...selected]; mergeDlg(ids, null, () => { selected.clear(); render(); }); };
@@ -1355,7 +1355,7 @@ function editEvent(id, src, k, d) {
     toast(nd ? 'Zmieniono datę wpisu' : 'Usunięto wpis z dziennika', () => Store.put(id, old));
   };
   $('evX').onclick = closeDlg;
-  $('evOpen').onclick = () => gameForm(id);
+  $('evOpen').onclick = () => gameView(id);
   $('evSave').onclick = () => { const v = $('evD').value; if (!v) { toast('Wybierz datę albo usuń wpis'); return; } apply(v); };
   $('evDel').onclick = () => apply('');
 }
@@ -1473,7 +1473,7 @@ function renderStats() {
 }
 
 /* ---------- okna ---------- */
-const openDlg = (html, cls = '') => { const o = $('dlg'), n = o.cloneNode(false); n.className = 'dlg' + (cls ? ' ' + cls : ''); o.replaceWith(n); n.innerHTML = html; $('ov').classList.add('on'); const f = $('dlg').querySelector('input,select,button'); f && f.focus(); };
+const openDlg = (html, cls = '') => { const o = $('dlg'), n = o.cloneNode(false); n.className = 'dlg' + (cls ? ' ' + cls : ''); o.replaceWith(n); n.innerHTML = html; $('ov').classList.add('on'); const coarse = matchMedia('(pointer:coarse)').matches; const f = $('dlg').querySelector(coarse ? 'button' : 'input,select,button'); if (f) f.focus({ preventScroll: true }); };
 const closeDlg = () => $('ov').classList.remove('on');
 $('ov').addEventListener('click', e => { if (e.target === $('ov')) closeDlg(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDlg(); });
@@ -1565,6 +1565,49 @@ function setupRawgSuggest(F, g, isNew, extra) {
   });
 }
 
+/* ---------- podgląd gry (bez edycji) ---------- */
+function gameView(id) {
+  const g = Store.get(id); if (!g) return;
+  const c = criticOf(g), h = g.hltb || {};
+  const lists = Store.lists().filter(([lid]) => (g.lists || []).includes(lid)).map(([, l]) => l.name);
+  const facts = [
+    g.hours ? ['Czas gry', g.hours + ' h'] : null, h.main ? ['HLTB', h.main + ' h'] : null,
+    c.l ? ['Krytycy', c.l] : null, g.rating ? ['Twoja ocena', '★ ' + g.rating] : null,
+    g.started ? ['Rozpoczęta', fmt(g.started)] : null, g.finished ? ['Zakończona', fmt(g.finished)] : null,
+    g.added ? ['Dodana', fmt(g.added)] : null, g.format ? ['Format', g.format] : null,
+    (g.stores || []).length ? ['Sklepy', g.stores.join(', ')] : null, lists.length ? ['Listy', lists.join(', ')] : null,
+  ].filter(Boolean);
+  const opt = Object.entries(ST).map(([k, l]) => `<option value="${esc(k)}" ${k === g.status ? 'selected' : ''}>${esc(l)}</option>`).join('');
+  openDlg(`<div class="gv">
+    ${cover(g) ? `<div class="gvc">${cover(g)}</div>` : ''}
+    <div class="gvh"><h2>${g.priority ? '<span class="star">★</span> ' : ''}${esc(g.title)}</h2>
+      <div class="sub">${stLabel(g.status)}<span>${esc(pfText(g))}</span>${g.next ? `<span>▶ Play Next #${g.next}</span>` : ''}</div></div>
+    <div class="gvq">
+      <label class="gvs">Status<select id="gvSt">${opt}</select></label>
+      <button type="button" id="gvPri" aria-pressed="${!!g.priority}">${g.priority ? '★ Priorytet' : '☆ Priorytet'}</button>
+      ${g.next ? '' : '<button type="button" id="gvNext">+ Play Next</button>'}
+      <button type="button" id="gvToday">${g.lastPlayed === today() ? '✓ Grane dziś' : 'Zagrane dziś'}</button>
+    </div>
+    ${facts.length ? `<dl class="gvf">${facts.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>` : ''}
+    ${g.notes ? `<div class="gvn"><b>Notatki</b><p>${esc(g.notes).replace(/\n/g, '<br>')}</p></div>` : ''}
+    <div class="gvd">${details(g) || ''}</div>
+  </div>
+  <div class="dbtn gv-foot"><span><button type="button" class="ghost" id="gvSim">Podobne gry</button><button type="button" class="ghost" id="gvMerge">Połącz z…</button></span>
+    <span><button type="button" id="gvX">Zamknij</button><button type="button" class="pri" id="gvEdit">✎ Edytuj</button></span></div>`, 'gvd');
+  const upd = (patch, msg) => { const old = Store.get(id); saveGame(id, { ...old, ...patch }, old, msg); gameView(id); };
+  $('gvSt').onchange = e => {
+    const s = e.target.value, old = Store.get(id), n = { ...old, status: s };
+    if (s === 'playing' && !n.started) n.started = today();
+    if (ENDED.includes(s) && !n.finished) n.finished = today();
+    saveGame(id, n, old); gameView(id);
+  };
+  $('gvPri').onclick = () => { const old = Store.get(id); Store.put(id, { ...old, priority: !old.priority }); toast(`„${old.title}”: ${old.priority ? 'bez priorytetu' : '★ priorytet'}`, () => Store.put(id, old)); gameView(id); };
+  if ($('gvNext')) $('gvNext').onclick = () => { addNext([id]); gameView(id); };
+  $('gvToday').onclick = () => { const old = Store.get(id); if (old.lastPlayed === today()) return; Store.put(id, { ...old, lastPlayed: today() }); toast(`„${old.title}”: zagrane dziś`, () => Store.put(id, old)); gameView(id); };
+  $('gvSim').onclick = () => similarDlg(id);
+  $('gvMerge').onclick = () => mergePick(id);
+  $('gvX').onclick = closeDlg; $('gvEdit').onclick = () => gameForm(id);
+}
 function gameForm(id) {
   const g = id ? Store.get(id) : { platform: 'PC', status: 'backlog', format: 'Cyfrowa' };
   const opt = (arr, v) => arr.map(([k, l]) => `<option value="${esc(k)}" ${k === v ? 'selected' : ''}>${esc(l)}</option>`).join('');
@@ -2646,7 +2689,7 @@ document.body.addEventListener('click', e => {
     else if (b.dataset.a === 'retire') { g.status = 'retired'; g.finished = today(); saveGame(id, g, old); }
     else if (b.dataset.a === 'shelve') { g.status = 'shelved'; saveGame(id, g, old); }
     else if (b.dataset.a === 'drop') { g.status = 'abandoned'; g.finished = today(); saveGame(id, g, old); }
-    else gameForm(id);
+    else gameView(id);
     return;
   }
   const f = e.target.closest('[data-f]'); if (f) {
@@ -2667,7 +2710,7 @@ document.body.addEventListener('click', e => {
   const ev = e.target.closest('[data-ev]'); if (ev) { editEvent(ev.dataset.ev, ev.dataset.src, ev.dataset.k, ev.dataset.d); return; }
   if (e.target.id === 'moreBtn') { shown += PAGE; render(); return; }
   const o = e.target.closest('[data-open]');
-  if (o) { if (selecting && o.closest('#grid')) toggleSel(o.dataset.open, o); else gameForm(o.dataset.open); }
+  if (o) { if (selecting && o.closest('#grid')) toggleSel(o.dataset.open, o); else gameView(o.dataset.open); }
 });
 document.body.addEventListener('keydown', e => {
   const o = e.target.closest && e.target.closest('[data-open],[data-ev]');
