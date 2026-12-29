@@ -20,8 +20,36 @@ const pd = s => { if (!s) return null; const [y, m, d] = s.split('-').map(Number
 const days = (a, b) => { const x = pd(a), y = pd(b) || pd(today()); return x ? Math.max(0, Math.round((y - x) / 864e5)) : null; };
 const fmt = s => { const d = pd(s); return d ? d.getDate() + ' ' + MON[d.getMonth()] + ' ' + d.getFullYear() : ''; };
 const col = p => 'var(' + (PF[p] || '--inna') + ')';
-const cover = g => g.steamAppId ? `<img loading="lazy" alt="" src="https://cdn.cloudflare.steamstatic.com/steam/apps/${encodeURIComponent(g.steamAppId)}/header.jpg" onerror="this.remove()">`
-  : g.cover && /^https:\/\/(img\.gg\.deals|media\.rawg\.io|images\.gog(-statics)?\.com|[\w-]+\.epicgames\.com|cdn\d\.unrealengine\.com|store-images\.s-microsoft\.com|images-eds(-ssl)?\.xboxlive\.com)\//.test(g.cover) ? `<img loading="lazy" alt="" src="${esc(g.cover)}" onerror="this.remove()">` : '';
+const COVER_OK = /^https:\/\/((img\.gg\.deals|media\.rawg\.io|images\.gog(-statics)?\.com|[\w-]+\.epicgames\.com|cdn\d\.unrealengine\.com|store-images\.s-microsoft\.com|images-eds(-ssl)?\.xboxlive\.com)\/|[\w.-]+\.steamstatic\.com\/)/;
+const STEAM_IMG = /^https:\/\/[\w.-]+\.steamstatic\.com\//;
+// okładka: zapisany obrazek ze Steam (nowe gry mają adres z hashem) → stary adres Steam → inne źródła; brakujące dociągamy przez Workera
+const cover = g => {
+  const own = g.cover && COVER_OK.test(g.cover) ? g.cover : '';
+  const a = g.steamAppId && !(own && STEAM_IMG.test(own)) ? `https://cdn.cloudflare.steamstatic.com/steam/apps/${encodeURIComponent(g.steamAppId)}/header.jpg` : '';
+  const src = a || own; if (!src) return '';
+  return `<img loading="lazy" alt="" src="${esc(src)}"${a && own ? ` data-alt="${esc(own)}"` : ''}${g.steamAppId ? ` data-sid="${esc(g.steamAppId)}"` : ''} onerror="coverErr(this)">`;
+};
+const coverQ = new Set(), coverTried = new Set();
+let coverT = 0;
+window.coverErr = coverErr;
+function coverErr(img) {
+  const alt = img.dataset.alt; if (alt) { img.removeAttribute('data-alt'); img.src = alt; return; }
+  const sid = img.dataset.sid; img.remove();
+  if (!sid || coverTried.has(sid) || !Store.steam.workerUrl) return;
+  coverTried.add(sid); coverQ.add(sid);
+  clearTimeout(coverT); coverT = setTimeout(coverFetch, 600);
+}
+async function coverFetch() {
+  const ids = [...coverQ].slice(0, 40); ids.forEach(x => coverQ.delete(x));
+  if (!ids.length) return;
+  try {
+    const r = await wk('steamimg=' + ids.join(','));
+    const got = (r.ok && r.j.items) || {};
+    const upd = Store.list().filter(([, g]) => g.steamAppId && got[g.steamAppId] && g.cover !== got[g.steamAppId]).map(([id, g]) => [id, { ...g, cover: got[g.steamAppId] }]);
+    if (upd.length) Store.putMany(upd);
+  } catch (_) { }
+  if (coverQ.size) coverT = setTimeout(coverFetch, 600);
+}
 const infoLine = g => {
   const sc = g.scores || {}, h = g.hltb || {}, parts = [];
   if (sc.meta) parts.push(`<span title="Metascore">MC ${esc(sc.meta)}</span>`);

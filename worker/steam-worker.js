@@ -24,6 +24,7 @@
  * Amazon Games (też KV): GET /?amzstart (link logowania) · POST /?amzauth {url} · GET /?amazon=1 (lista gier) · POST /?amzout
  * Osiągnięcia Steam: GET /?ach=APPID,APPID… (do 40) → {data:{appid:[zdobyte,wszystkie]}}.
  * Steam App ID po tytule: GET /?steamsearch=tytuł → {items:[{id,name}]}.
+ * Okładki Steam: GET /?steamimg=id1,id2,… (do 40) → {items:{id: header_image}} – nowe gry mają obrazki pod adresem z hashem.
  * Top 100 OpenCritic: GET /?octop=1 → {items:[{id,name,slug,score,date}]}.
  * Top 100 Metacritic: GET /?mctop=1 → lista „Best Games of All Time” z metacritic.com (2 strony po 50).
  */
@@ -117,6 +118,20 @@ export default {
         if (rows.length < 20) break;
       }
       if (!items.length) return json({ error: 'Nie udało się odczytać listy z OpenCritic' }, 502);
+      return json({ items });
+    }
+    if (url.searchParams.has('steamimg')) {
+      const ids = (url.searchParams.get('steamimg') || '').split(',').map(x => x.trim()).filter(x => /^\d{1,9}$/.test(x)).slice(0, 40);
+      const items = {};
+      await Promise.all(ids.map(async id => {
+        try {
+          const r = await fetch(`https://store.steampowered.com/api/appdetails?appids=${id}&filters=basic&l=english`);
+          const d = ((await r.json().catch(() => null)) || {})[id];
+          const u = d && d.success && d.data && d.data.header_image;
+          if (u && /^https:\/\/[\w.-]+\.steamstatic\.com\//.test(u)) items[id] = u.split('?')[0];
+          else items[id] = '';
+        } catch (_) { }
+      }));
       return json({ items });
     }
     if (url.searchParams.has('steamsearch')) {
