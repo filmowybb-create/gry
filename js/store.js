@@ -45,6 +45,8 @@ const Store = (() => {
   function removeMany(ids, keep) { const t = Date.now(); for (const id of ids) if (state.games[id]) state.games[id] = tomb(state.games[id], t, keep); changed(); }
   function remove(id, keep) { if (!state.games[id]) return; state.games[id] = tomb(state.games[id], Date.now(), keep); changed(); }
   const ignored = () => Object.entries(state.games).filter(([, g]) => g && g.deleted && g.ign && g.ign.title).map(([id, g]) => [id, g.ign]);
+  // gry odrzucone przy imporcie (nigdy nie były na półce) – zapamiętujemy je jak usunięte, żeby kolejne importy ich nie proponowały
+  function ignoreNew(list) { const t = Date.now(); list.forEach((ig, i) => { if (ig && ig.title) state.games['ign' + t.toString(36) + i + Math.random().toString(36).slice(2, 6)] = { deleted: true, updated: t, ign: { platforms: [], ggIds: [], ...ig } }; }); changed(); }
   function unignore(ids) { const t = Date.now(); for (const id of ids) if (state.games[id] && state.games[id].deleted) state.games[id] = { deleted: true, updated: t }; changed(); }
   function setSettings(o) { state.settings = { ...state.settings, ...o }; saveLocal(); emit(); }
   function setPlan(o) { state.plan = { ...o, updated: Date.now() }; changed(); }
@@ -93,7 +95,7 @@ const Store = (() => {
   load();
   return {
     get state() { return state; }, get settings() { return state.settings; }, get local() { return state.local; }, get steam() { return state.steam; }, get plan() { return state.plan; },
-    newId, put, putMany, remove, removeMany, ignored, unignore, get, list, lists, putList, removeList, setSettings, setSteam, setPlan, saveLocal, exportData, merge, differsFrom,
+    newId, put, putMany, remove, removeMany, ignored, unignore, ignoreNew, get, list, lists, putList, removeList, setSettings, setSteam, setPlan, saveLocal, exportData, merge, differsFrom,
     on: f => listeners.add(f),
   };
 })();

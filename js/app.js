@@ -1782,7 +1782,7 @@ function settings() {
     <p class="mut">Gry, które mają kilka rekordów (np. osobno na Switchu i na PC), możesz połączyć w jeden. W Porządkach przejrzysz też dema, różne wydania tej samej gry i dawno porzucone gry.</p>
     <div class="acts"><button id="dupBtn">Znajdź i połącz duplikaty</button><a class="btn ghost" href="#porzadki" id="toClean">Porządki w backlogu</a></div>
     <h3>Usunięte gry</h3>
-    <p class="mut">Gry usunięte z półki nie wracają przy imporcie z GG.deals, Steam i Exophase. ${Store.ignored().length ? `Pomijanych: <b>${Store.ignored().length}</b>.` : 'Na razie nic nie usunąłeś.'}</p>
+    <p class="mut">Gry usunięte z półki i te odrzucone w podglądzie importu (opcja „Odznaczonych gier nie proponuj”) nie wracają przy kolejnych importach. ${Store.ignored().length ? `Pomijanych: <b>${Store.ignored().length}</b>.` : 'Na razie nic nie usunąłeś.'}</p>
     ${Store.ignored().length ? '<div class="acts"><button id="ignBtn">Pokaż usunięte gry</button></div>' : ''}
     <h3>Kopia zapasowa</h3>
     <div class="acts"><button id="bExp">Pobierz kopię (JSON)</button><label class="mut" style="display:flex;align-items:center;gap:8px">Wczytaj z pliku <input type="file" id="bImp" accept=".json,application/json"></label></div>
@@ -1850,12 +1850,22 @@ function titleIndex(all) {
   return m;
 }
 // Gry usunięte przez użytkownika – importy ich nie dodają ponownie
+// opcja w podglądach importu: odznaczone gry zapamiętaj jako pomijane
+const ignCk = () => `<label class="ck" style="margin-top:12px"><input type="checkbox" id="ignUn" ${Store.settings.ignUn ? 'checked' : ''}> Odznaczonych gier nie proponuj przy kolejnych importach <span class="mut">(lista: Ustawienia → Usunięte gry)</span></label>`;
+function ignUnchecked(items, sel, mk) {
+  const c = $('ignUn'); if (!c) return 0;
+  Store.setSettings({ ignUn: c.checked }); if (!c.checked) return 0;
+  const L = [...$('dlg').querySelectorAll(sel)].filter(b => !b.checked).map(b => mk(items[b.dataset.i])).filter(x => x && x.title);
+  if (L.length) Store.ignoreNew(L);
+  return L.length;
+}
+const ignToast = n => n ? `, pomijane odtąd: ${n}` : '';
 function ignoredSet() {
   const all = Store.ignored();
   const gg = new Set(all.flatMap(([, g]) => g.ggIds || [])), app = new Set(all.map(([, g]) => g.steamAppId).filter(Boolean)), idx = titleIndex(all);
   return { n: all.length, has: ({ ggId, appid, title, plat }) => (ggId != null && gg.has(String(ggId))) || (appid != null && app.has(String(appid))) || !!(title && matchTitle(idx, title, plat)) };
 }
-const ignNote = k => k ? `<p class="mut" style="font-size:14px">Pominąłem <b>${k}</b> ${k === 1 ? 'grę usuniętą' : 'gier usuniętych'} przez Ciebie z półki (Ustawienia → Usunięte gry).</p>` : '';
+const ignNote = k => k ? `<p class="mut" style="font-size:14px">Pominąłem <b>${k}</b> ${k === 1 ? 'grę, którą usunąłeś lub odrzuciłeś' : 'gier, które usunąłeś lub odrzuciłeś'} wcześniej (Ustawienia → Usunięte gry).</p>` : '';
 // Ta sama gra = ten sam tytuł i ta sama platforma (PC i Xbox traktujemy jak jedną rodzinę, Switch osobno).
 function matchTitle(idx, title, platform) {
   const c = idx.get(tkey((title))) || [];
@@ -2119,7 +2129,7 @@ async function steamImport() {
   openDlg(`<h2>Import ze Steam</h2>
     <p>Na Steam masz <b>${games.length}</b> gier. ${upd.length ? `Na półce zaktualizuję <b>${upd.length}</b> (godziny i okładki). ` : ''}${fresh.length ? `Twoje nowe gry: <b>${fresh.length}</b>.` : 'Nie masz nowych gier.'}</p>${ignNote(stSkip)}
     ${fresh.length ? `<div class="acts"><button data-s="own:all">Zaznacz wszystkie</button><button data-s="own:none">Odznacz</button><button data-s="own:played">Tylko grane</button></div>
-    <div class="imp">${rows(fresh, 'own', true, s => s.minutes ? s.h + ' h' : 'nie grane')}</div>` : ''}
+    <div class="imp">${rows(fresh, 'own', true, s => s.minutes ? s.h + ' h' : 'nie grane')}</div>${ignCk()}` : ''}
     ${famNote ? `<h3>Z rodziny Steam</h3><p class="mut">${esc(famNote)}</p>` : ''}
     ${fam.length ? `<h3>Z rodziny Steam</h3>
     <p class="mut">${famNew.length ? `Gry rodziny, których nie masz: <b>${famNew.length}</b>. Zaznacz te, które chcesz mieć na półce.` : 'Brak nowych gier z rodziny.'}</p>
@@ -2147,10 +2157,11 @@ async function steamImport() {
     const addF = boxes('fam').filter(b => b.checked).map(b => famNew[b.dataset.i]).map(s => [Store.newId() + s.appid, {
       title: s.name, platform: 'PC', format: 'Rodzina Steam', familyOwner: s.owners.join(', '), status, steamAppId: s.appid, added: today(), source: 'steam-family',
     }]);
+    const ign = ignUnchecked(fresh, '.imp input[data-k="own"]', s => ({ title: s.name, platform: 'PC', steamAppId: String(s.appid) }));
     if (upd.length || add.length || addF.length) Store.putMany([...upd, ...add, ...addF]);
     const wantAch = $('iAch').checked; Store.setSettings({ steamAch: wantAch });
     closeDlg();
-    if (upd.length || add.length || addF.length) toast(`Dodano ${add.length + addF.length}, zaktualizowano ${upd.length}`);
+    if (upd.length || add.length || addF.length) toast(`Dodano ${add.length + addF.length}, zaktualizowano ${upd.length}${ignToast(ign)}`); else if (ign) toast(`Pomijane odtąd: ${ign}`);
     if (wantAch) setTimeout(steamAchievements, 600);
   };
 }
@@ -2229,7 +2240,7 @@ async function amazonImport() {
   openDlg(`<h2>Import z Amazon</h2>
     <p>Na Amazon Games masz <b>${games.length}</b> gier. ${upd.length ? `Na półce dopiszę sklep Amazon przy <b>${upd.length}</b>. ` : ''}${fresh.length ? `Nowe gry: <b>${fresh.length}</b>.` : 'Nie masz nowych gier.'}</p>${ignNote(skip)}
     ${fresh.length ? `<div class="acts"><button data-s="all">Zaznacz wszystkie</button><button data-s="none">Odznacz</button></div>
-    <div class="imp">${fresh.map((s, i) => `<label><input type="checkbox" data-i="${i}" checked><span class="t">${esc(s.name)}</span><span class="h"></span></label>`).join('')}</div>
+    <div class="imp">${fresh.map((s, i) => `<label><input type="checkbox" data-i="${i}" checked><span class="t">${esc(s.name)}</span><span class="h"></span></label>`).join('')}</div>${ignCk()}
     <div class="f" style="margin-top:12px"><label>Status nowych gier<select id="aSt">${Object.entries(ST).map(([k, l]) => `<option value="${k}">${l} – ${ST_HINT[k]}</option>`).join('')}</select></label></div>` : ''}
     <div class="dbtn"><button id="aOut" class="ghost">Odłącz Amazon</button><span><button id="aX">Anuluj</button><button class="pri" id="aGo">Zapisz</button></span></div>`);
   const boxes = () => [...$('dlg').querySelectorAll('.imp input')];
@@ -2243,8 +2254,9 @@ async function amazonImport() {
     const status = $('aSt') ? $('aSt').value : 'backlog';
     const add = boxes().filter(b => b.checked).map(b => fresh[b.dataset.i]).map(s => [Store.newId() + 'a', { title: s.name, platform: 'PC', format: 'Cyfrowa', status, amazonId: s.id, stores: ['Amazon'], added: today(), source: 'amazon' }]);
     if (upd.length || add.length) Store.putMany([...upd, ...add]);
+    const ign = ignUnchecked(fresh, '.imp input[data-i]', s => ({ title: s.name, platform: 'PC' }));
     closeDlg();
-    if (upd.length || add.length) toast(`Amazon: dodano ${add.length}, zaktualizowano ${upd.length}`);
+    if (upd.length || add.length) toast(`Amazon: dodano ${add.length}, zaktualizowano ${upd.length}${ignToast(ign)}`); else if (ign) toast(`Amazon: pomijane odtąd ${ign}`);
   };
 }
 
@@ -2298,7 +2310,7 @@ async function xboxImport() {
     <p>Xbox pamięta <b>${games.length}</b> gier, w które grałeś (konsola i PC). ${upd.length ? `Na półce zaktualizuję <b>${upd.length}</b> (czas gry, ostatnia gra, osiągnięcia i gamerscore). ` : ''}${fresh.length ? `Nowe gry: <b>${fresh.length}</b>.` : 'Nie ma nowych gier.'}</p>${ignNote(skip)}
     <p class="mut" style="font-size:13px">Xbox udostępnia historię granych gier, a nie listę kupionych – gry, których nigdy nie uruchomiłeś, tu się nie pojawią.</p>
     ${fresh.length ? `<div class="acts"><button data-s="all">Zaznacz wszystkie</button><button data-s="none">Odznacz</button><button data-s="played">Tylko z czasem gry</button></div>
-    <div class="imp">${fresh.map((s, i) => `<label><input type="checkbox" data-i="${i}" checked><span class="t">${esc(s.name)}</span><span class="h">${esc([PF_SHORT[s.pf] || s.pf, s.minutes ? s.h + ' h' : '', s.ach && s.ach[1] ? s.ach[0] + '/' + s.ach[1] + ' osiągn.' : ''].filter(Boolean).join(' · '))}</span></label>`).join('')}</div>
+    <div class="imp">${fresh.map((s, i) => `<label><input type="checkbox" data-i="${i}" checked><span class="t">${esc(s.name)}</span><span class="h">${esc([PF_SHORT[s.pf] || s.pf, s.minutes ? s.h + ' h' : '', s.ach && s.ach[1] ? s.ach[0] + '/' + s.ach[1] + ' osiągn.' : ''].filter(Boolean).join(' · '))}</span></label>`).join('')}</div>${ignCk()}
     <div class="f" style="margin-top:12px"><label>Status nowych gier<select id="xSt">${Object.entries(ST).map(([k, l]) => `<option value="${k}">${l} – ${ST_HINT[k]}</option>`).join('')}</select></label></div>` : ''}
     <div class="dbtn"><button id="xOut" class="ghost">Odłącz Xbox</button><span><button id="xX">Anuluj</button><button class="pri" id="xGo">Zapisz</button></span></div>`);
   const boxes = () => [...$('dlg').querySelectorAll('.imp input')];
@@ -2315,8 +2327,9 @@ async function xboxImport() {
       ...(s.img ? { cover: s.img } : {}), ...(s.last ? { lastPlayed: s.last.slice(0, 10) } : {}), ...(s.ach && s.ach[1] ? { achXbox: s.ach } : {}),
     }]);
     if (upd.length || add.length) Store.putMany([...upd, ...add]);
+    const ign = ignUnchecked(fresh, '.imp input[data-i]', s => ({ title: s.name, platform: s.pf }));
     closeDlg();
-    if (upd.length || add.length) toast(`Xbox: dodano ${add.length}, zaktualizowano ${upd.length}`);
+    if (upd.length || add.length) toast(`Xbox: dodano ${add.length}, zaktualizowano ${upd.length}${ignToast(ign)}`); else if (ign) toast(`Xbox: pomijane odtąd ${ign}`);
   };
 }
 
@@ -2379,7 +2392,7 @@ async function epicImport() {
   openDlg(`<h2>Import z Epic${r.j.user ? ' · ' + esc(r.j.user) : ''}</h2>
     <p>Na Epic masz <b>${games.length}</b> gier${played ? `, w ${played} grałeś` : ''}. ${upd.length ? `Na półce zaktualizuję <b>${upd.length}</b> (sklep Epic, czas gry). ` : ''}${fresh.length ? `Nowe gry: <b>${fresh.length}</b>.` : 'Nie masz nowych gier.'}</p>${ignNote(skip)}
     ${fresh.length ? `<div class="acts"><button data-s="all">Zaznacz wszystkie</button><button data-s="none">Odznacz</button><button data-s="played">Tylko grane</button></div>
-    <div class="imp">${fresh.map((s, i) => `<label><input type="checkbox" data-i="${i}" checked><span class="t">${esc(s.name)}</span><span class="h">${s.minutes ? esc(s.h + ' h') : 'nie grane'}</span></label>`).join('')}</div>
+    <div class="imp">${fresh.map((s, i) => `<label><input type="checkbox" data-i="${i}" checked><span class="t">${esc(s.name)}</span><span class="h">${s.minutes ? esc(s.h + ' h') : 'nie grane'}</span></label>`).join('')}</div>${ignCk()}
     <div class="f" style="margin-top:12px"><label>Status nowych gier<select id="eSt">${Object.entries(ST).map(([k, l]) => `<option value="${k}">${l} – ${ST_HINT[k]}</option>`).join('')}</select></label></div>` : ''}
     <details style="margin-top:10px"><summary class="mut" style="font-size:13px">Dane techniczne (gdyby coś się nie zgadzało)</summary><pre style="white-space:pre-wrap;font-size:11px;max-height:180px;overflow:auto">${esc(JSON.stringify({ rekordy: r.j.total, zCzasem: r.j.playCount, przyklad: r.j.raw, tytuly: Object.entries(cache).slice(0, 3) }, null, 1).slice(0, 2500))}</pre></details>
     <div class="dbtn"><button id="eOut" class="ghost">Odłącz Epic</button><span><button id="eX">Anuluj</button><button class="pri" id="eGo">Zapisz</button></span></div>`);
@@ -2396,8 +2409,9 @@ async function epicImport() {
       title: s.name, platform: 'PC', format: 'Cyfrowa', status, epicId: s.app, stores: ['Epic'], hours: s.h || null, pt: s.h ? { epic: s.h } : {}, added: today(), source: 'epic', ...(s.img ? { cover: s.img } : {}),
     }]);
     if (upd.length || add.length) Store.putMany([...upd, ...add]);
+    const ign = ignUnchecked(fresh, '.imp input[data-i]', s => ({ title: s.name, platform: 'PC' }));
     closeDlg();
-    if (upd.length || add.length) toast(`Epic: dodano ${add.length}, zaktualizowano ${upd.length}`);
+    if (upd.length || add.length) toast(`Epic: dodano ${add.length}, zaktualizowano ${upd.length}${ignToast(ign)}`); else if (ign) toast(`Epic: pomijane odtąd ${ign}`);
   };
 }
 
@@ -2457,7 +2471,7 @@ async function gogImport() {
     <p>Na GOG masz <b>${games.length}</b> gier${played ? `, w ${played} grałeś` : ''}. ${upd.length ? `Na półce zaktualizuję <b>${upd.length}</b> (sklep GOG, czas gry, ostatnia gra, osiągnięcia). ` : ''}${fresh.length ? `Nowe gry: <b>${fresh.length}</b>.` : 'Nie masz nowych gier.'}</p>${ignNote(skip)}
     ${r.j.statsErr ? `<p class="mut" style="font-size:14px">⚠️ ${esc(r.j.statsErr)}. Lista gier zaimportuje się bez czasu gry.</p>` : ''}
     ${fresh.length ? `<div class="acts"><button data-s="all">Zaznacz wszystkie</button><button data-s="none">Odznacz</button><button data-s="played">Tylko grane</button></div>
-    <div class="imp">${fresh.map((s, i) => `<label><input type="checkbox" data-i="${i}" checked><span class="t">${esc(s.name)}</span><span class="h">${s.minutes ? esc(s.h + ' h') : 'nie grane'}</span></label>`).join('')}</div>
+    <div class="imp">${fresh.map((s, i) => `<label><input type="checkbox" data-i="${i}" checked><span class="t">${esc(s.name)}</span><span class="h">${s.minutes ? esc(s.h + ' h') : 'nie grane'}</span></label>`).join('')}</div>${ignCk()}
     <div class="f" style="margin-top:12px"><label>Status nowych gier<select id="gSt">${Object.entries(ST).map(([k, l]) => `<option value="${k}">${l} – ${ST_HINT[k]}</option>`).join('')}</select></label></div>` : ''}
     <details style="margin-top:10px"><summary class="mut" style="font-size:13px">Dane techniczne (gdyby coś się nie zgadzało)</summary><pre style="white-space:pre-wrap;font-size:11px;max-height:160px;overflow:auto">${esc(JSON.stringify(r.j.sample || null, null, 1).slice(0, 1500))}</pre></details>
     <div class="dbtn"><button id="gOut" class="ghost">Odłącz GOG</button><span><button id="gX">Anuluj</button><button class="pri" id="gGo">Zapisz</button></span></div>`);
@@ -2475,8 +2489,9 @@ async function gogImport() {
       ...(s.image ? { cover: s.image } : {}), ...(s.last ? { lastPlayed: s.last.slice(0, 10) } : {}), ...(achOf(s.ach) ? { achGog: achOf(s.ach) } : {}),
     }]);
     if (upd.length || add.length) Store.putMany([...upd, ...add]);
+    const ign = ignUnchecked(fresh, '.imp input[data-i]', s => ({ title: s.name, platform: 'PC' }));
     closeDlg();
-    if (upd.length || add.length) toast(`GOG: dodano ${add.length}, zaktualizowano ${upd.length}`);
+    if (upd.length || add.length) toast(`GOG: dodano ${add.length}, zaktualizowano ${upd.length}${ignToast(ign)}`); else if (ign) toast(`GOG: pomijane odtąd ${ign}`);
   };
 }
 
