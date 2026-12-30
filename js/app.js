@@ -301,7 +301,7 @@ function renderShelf() {
   $('vGrid').setAttribute('aria-pressed', viewMode === 'grid'); $('vList').setAttribute('aria-pressed', viewMode === 'list');
   $('grid').className = (viewMode === 'list' ? 'list' : 'grid') + (selecting ? ' selecting' : '');
   const page = list.slice(0, shown);
-  $('grid').innerHTML = !list.length ? `<div class="empty">${all.length ? 'Brak gier dla tych filtrów.' : 'Półka jest pusta. Dodaj grę przyciskiem „+ Dodaj grę” albo kliknij „Import”.'}</div>`
+  $('grid').innerHTML = !list.length ? `<div class="empty">${all.length ? '' : '<img class="hero" src="icons/logo-640.jpg" alt="Półka gier" width="240" height="240"><br>'}${all.length ? 'Brak gier dla tych filtrów.' : 'Półka jest pusta. Dodaj grę przyciskiem „+ Dodaj grę” albo kliknij „Import”.'}</div>`
     : viewMode === 'list' ? page.map(([id, g]) => {
       const sc = g.scores || {}, h = g.hltb || {};
       return `<div class="row${selected.has(id) ? ' sel' : ''}" tabindex="0" data-open="${esc(id)}" style="--c:${col(g.platform)}">
@@ -1761,7 +1761,7 @@ function settings() {
     : `<p>Synchronizacja przez ukryty folder aplikacji na Twoim Dysku Google, jak w Zadaniach.</p>
        <div class="f"><label class="w">OAuth Client ID<input id="sCid" type="text" value="${esc(S.clientId)}"></label></div>
        <div class="acts" style="margin-top:10px"><button class="pri" id="sIn">Połącz z Google</button></div>`;
-  openDlg(`<h2>Ustawienia</h2>
+  openDlg(`<div class="sethead"><img src="icons/logo-96.png" alt="" width="48" height="48"><h2>Ustawienia</h2></div>
     <h3>Wygląd</h3>
     <div class="acts" role="group" aria-label="Motyw">${[['dark', 'Ciemny'], ['light', 'Jasny'], ['auto', 'Jak w systemie']].map(([k, l]) => `<button type="button" data-theme-set="${k}" aria-pressed="${(S.theme || 'dark') === k}">${l}</button>`).join('')}</div>
     <h3>Konto Google</h3>${g}

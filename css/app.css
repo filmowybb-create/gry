@@ -632,3 +632,8 @@ button.why{border:0;min-height:0;font-weight:500;cursor:pointer;font-size:12px;p
 .gvn{margin:0 0 12px}.gvn p{margin:4px 0 0;white-space:normal}
 .gv-foot{padding:12px 22px;border-top:1px solid var(--line);justify-content:space-between;flex-wrap:wrap;gap:8px}.gv-foot>span{display:flex;gap:8px;flex-wrap:wrap}
 @media(max-width:640px){.gv{padding:0 16px 14px}.gvc{margin:0 -16px 12px}.gv-foot{padding:10px 16px}.gv-foot>span:last-child{flex:1 1 100%}.gv-foot>span:last-child button{flex:1}}
+
+.brand img{border-radius:9px;box-shadow:0 0 0 1px rgba(255,255,255,.06),0 2px 10px rgba(140,80,255,.25)}
+.sethead{display:flex;align-items:center;gap:12px;margin-bottom:6px}.sethead h2{margin:0}.sethead img{border-radius:11px}
+.empty .hero{border-radius:28px;margin:6px auto 14px;display:inline-block;max-width:60vw;height:auto;box-shadow:0 10px 40px rgba(140,80,255,.25)}
+.empty{grid-column:1/-1}.empty .hero{max-width:min(240px,70%)}
